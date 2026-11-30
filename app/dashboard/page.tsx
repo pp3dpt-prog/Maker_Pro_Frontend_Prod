@@ -223,6 +223,11 @@ export default function Dashboard() {
             </button>
           ))}
         </nav>
+        {(perfil?.role === 'admin' || perfil?.tipo_utilizador === 'maker') && (
+          <Link href="/makers/calculadora" style={{ display: 'block', textAlign: 'center', padding: '12px', marginBottom: '10px', background: 'transparent', color: '#60a5fa', border: '1px solid #1e40af', borderRadius: '10px', fontSize: '13px', fontWeight: 'bold', textDecoration: 'none' }}>
+            🧮 Calculadora de custos
+          </Link>
+        )}
         <Link href="/produtos" style={{ display: 'block', textAlign: 'center', padding: '12px', marginBottom: '10px', background: '#2563eb', color: 'white', borderRadius: '10px', fontSize: '13px', fontWeight: 'bold', textDecoration: 'none' }}>
           🛍️ Ver Catálogo
         </Link>
