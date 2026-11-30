@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
   const adminEmail = process.env.PEDIDOS_ADMIN_EMAIL || process.env.RESEND_FROM_EMAIL_REPLY || 'pp3d.pt@gmail.com';
   const fromEmail = process.env.RESEND_FROM_EMAIL || 'PPtronica <onboarding@resend.dev>';
 
+  if (!resendKey) console.error('[pedido-reparacao] RESEND_API_KEY em falta: email ao admin não enviado.');
   if (resendKey) {
     try {
       const resend = new Resend(resendKey);
@@ -126,13 +127,14 @@ export async function POST(request: NextRequest) {
         </div>
       `;
 
-      await resend.emails.send({
+      const { error: resendError } = await resend.emails.send({
         from: fromEmail,
         to: adminEmail,
         replyTo: contacto.email,
         subject: `Novo pedido de reparação — ${equipamento} (${contacto.nome})`,
         html,
       });
+      if (resendError) console.error('[pedido-reparacao] Resend recusou o envio:', resendError);
     } catch (e) {
       console.error('[pedido-reparacao] erro Resend:', e);
     }
