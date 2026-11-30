@@ -141,6 +141,18 @@ export default async function MakersPage() {
             <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 700, color: '#60a5fa' }}>Ver filamentos →</span>
           </Link>
         )}
+
+        {/* Calculadora de custos — ferramenta grátis para makers */}
+        {(isAdmin || isMakerTipo(perfil?.tipo_utilizador)) && (
+          <Link href="/makers/calculadora" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginTop: 12, padding: '18px 22px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, textDecoration: 'none' }}>
+            <span style={{ fontSize: 28 }}>🧮</span>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#f1f5f9' }}>Calculadora de custos</div>
+              <div style={{ fontSize: 13, color: '#94a3b8' }}>Quanto te custa cada peça e quanto cobrar — com os teus perfis guardados.</div>
+            </div>
+            <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 700, color: '#60a5fa' }}>Abrir calculadora →</span>
+          </Link>
+        )}
       </div>
 
       <BannerSlot posicao="area_maker" />

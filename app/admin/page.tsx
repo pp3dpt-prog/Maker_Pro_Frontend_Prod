@@ -251,6 +251,18 @@ export default function AdminDashboard() {
         >
           <span>🎨 Cores</span>
         </Link>
+        <Link
+          href="/admin/calculadora"
+          style={{
+            display: 'flex', alignItems: 'center',
+            padding: '10px 14px', borderRadius: 10, fontSize: 13, fontWeight: 600,
+            color: '#94a3b8', textDecoration: 'none', transition: 'background 0.15s',
+          }}
+          onMouseEnter={e => (e.currentTarget.style.background = '#1e293b')}
+          onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+        >
+          <span>🧮 Calculadora</span>
+        </Link>
         <SideBtn active={activeTab === 'tickets'} onClick={() => setActiveTab('tickets')}>🎫 Tickets</SideBtn>
         <SideBtn active={activeTab === 'campanhas'} onClick={() => setActiveTab('campanhas')}>📣 Campanhas</SideBtn>
         <SideBtn active={activeTab === 'thumbnails'} onClick={() => setActiveTab('thumbnails')}>🖼️ Thumbnails</SideBtn>
