@@ -7,7 +7,7 @@ import ReelsIA from '@/components/admin/campanhas/ReelsIA';
 import Concorrencia from '@/components/admin/marketing/Concorrencia';
 import {
   Megaphone, Send, Clock, TrendingUp, Rocket, Pause, Play, Package, ImagePlus, Sparkles,
-  RefreshCw, ExternalLink, Trophy, Download, Film, Loader2,
+  RefreshCw, ExternalLink, Trophy, Download, Film, Loader2, Pencil, XCircle, Trash2,
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -598,6 +598,58 @@ function Fila() {
     carregar();
   }
 
+  // Edição de posts ainda não publicados (rascunho, agendado ou falhou).
+  const [aEditar, setAEditar] = useState<string | null>(null);
+  const [legendaEd, setLegendaEd] = useState('');
+  const [quandoEd, setQuandoEd] = useState('');
+  const [aGuardar, setAGuardar] = useState(false);
+
+  function paraInputLocal(iso: string | null): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function abrirEdicao(post: PostMarketing) {
+    setAEditar(post.id);
+    setLegendaEd(post.legenda);
+    setQuandoEd(paraInputLocal(post.agendado_para));
+  }
+
+  async function guardarEdicao(id: string) {
+    if (!legendaEd.trim()) { alert('A legenda não pode ficar vazia.'); return; }
+    if (quandoEd && new Date(quandoEd).getTime() <= Date.now()) { alert('Escolhe uma data no futuro.'); return; }
+    setAGuardar(true);
+    const { error } = await supabase.from('prod_marketing_posts').update({
+      legenda: legendaEd,
+      agendado_para: quandoEd ? new Date(quandoEd).toISOString() : null,
+      estado: quandoEd ? 'agendado' : 'rascunho',
+      erro: null,
+      updated_at: new Date().toISOString(),
+    }).eq('id', id).neq('estado', 'publicado');
+    setAGuardar(false);
+    if (error) { alert(error.message); return; }
+    setAEditar(null);
+    carregar();
+  }
+
+  async function cancelarAgendamento(id: string) {
+    if (!confirm('Cancelar o agendamento? O post fica guardado como rascunho.')) return;
+    const { error } = await supabase.from('prod_marketing_posts')
+      .update({ estado: 'rascunho', agendado_para: null, updated_at: new Date().toISOString() })
+      .eq('id', id).eq('estado', 'agendado');
+    if (error) alert(error.message);
+    carregar();
+  }
+
+  async function apagarPost(id: string) {
+    if (!confirm('Apagar este post? Esta ação não pode ser desfeita.')) return;
+    const { error } = await supabase.from('prod_marketing_posts').delete().eq('id', id).neq('estado', 'publicado');
+    if (error) alert(error.message);
+    carregar();
+  }
+
   if (loading) return <p style={{ color: '#8a96aa' }}>A carregar...</p>;
   if (posts.length === 0) return <p style={{ color: '#8a96aa' }}>Ainda não há publicações. Cria a primeira no separador "Criar publicação".</p>;
 
@@ -623,7 +675,14 @@ function Fila() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {(post.estado === 'rascunho' || post.estado === 'agendado' || post.estado === 'falhou') && (
-                <button style={s.btn} onClick={() => publicar(post.id)}><Send size={13} /> Publicar</button>
+                <>
+                  <button style={s.btn} onClick={() => publicar(post.id)}><Send size={13} /> Publicar</button>
+                  <button style={s.btnGhost} onClick={() => aEditar === post.id ? setAEditar(null) : abrirEdicao(post)}><Pencil size={13} /> Editar</button>
+                  {post.estado === 'agendado' && (
+                    <button style={s.btnGhost} onClick={() => cancelarAgendamento(post.id)}><XCircle size={13} /> Cancelar</button>
+                  )}
+                  <button style={{ ...s.btnGhost, color: '#f87171' }} onClick={() => apagarPost(post.id)}><Trash2 size={13} /> Apagar</button>
+                </>
               )}
               {post.estado === 'publicado' && !post.video_url && (
                 <button style={s.btnGhost} onClick={() => setAImpulsionar(aImpulsionar === post.id ? null : post.id)}>
@@ -632,6 +691,19 @@ function Fila() {
               )}
             </div>
           </div>
+
+          {aEditar === post.id && (
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ fontSize: 12, color: '#8a96aa' }}>Legenda</label>
+              <textarea value={legendaEd} onChange={e => setLegendaEd(e.target.value)} rows={6} style={{ ...s.input, resize: 'vertical', fontFamily: 'inherit' }} />
+              <label style={{ fontSize: 12, color: '#8a96aa' }}>Agendar para (deixa vazio para guardar como rascunho)</label>
+              <input type="datetime-local" value={quandoEd} onChange={e => setQuandoEd(e.target.value)} style={s.input} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button style={s.btn} disabled={aGuardar} onClick={() => guardarEdicao(post.id)}>{aGuardar ? 'A guardar…' : 'Guardar alterações'}</button>
+                <button style={s.btnGhost} onClick={() => setAEditar(null)}>Fechar</button>
+              </div>
+            </div>
+          )}
 
           {aImpulsionar === post.id && <ImpulsionarPainel post={post} onCriado={() => { setAImpulsionar(null); carregar(); }} />}
 
