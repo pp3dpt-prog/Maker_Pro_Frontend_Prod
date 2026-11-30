@@ -9,8 +9,10 @@ import Link from 'next/link';
 interface Pedido {
   id: string;
   created_at: string;
-  design_id: string;
-  design_nome: string;
+  design_id: string | null;
+  design_nome: string | null;
+  equipamento: string | null;
+  problema_descricao: string | null;
   familia: string | null;
   params: Record<string, unknown>;
   contacto_nome: string;
@@ -282,7 +284,7 @@ export default function AdminPedidoDetailPage() {
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 32 }}>
           <div>
             <Link href="/admin/pedidos" style={{ color: '#8a96aa', fontSize: 13, textDecoration: 'none' }}>← Todos os pedidos</Link>
-            <h1 style={{ margin: '8px 0 4px', fontSize: 26, fontWeight: 800, letterSpacing: '-0.5px' }}>{pedido.design_nome}</h1>
+            <h1 style={{ margin: '8px 0 4px', fontSize: 26, fontWeight: 800, letterSpacing: '-0.5px' }}>{pedido.design_nome ?? pedido.equipamento ?? 'Pedido'}</h1>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#8a96aa' }}>{pedido.id.slice(0, 8).toUpperCase()}</span>
               <span style={{
@@ -302,6 +304,11 @@ export default function AdminPedidoDetailPage() {
                   🤝 Proposta — Parceiro/Revendedor
                 </span>
               )}
+              {pedido.tipo_pedido === 'reparacao' && (
+                <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: '#164e63', color: '#67e8f9' }}>
+                  🔧 Reparação — PPtronica
+                </span>
+              )}
               <span style={{ fontSize: 12, color: '#8a96aa' }}>
                 {new Date(pedido.created_at).toLocaleString('pt-PT')}
               </span>
@@ -313,6 +320,14 @@ export default function AdminPedidoDetailPage() {
 
           {/* Left column — details */}
           <div>
+            {pedido.tipo_pedido === 'reparacao' && (
+              <Section title="Reparação">
+                <Field label="Equipamento" value={pedido.equipamento} />
+                <Field label="Descrição do problema" value={pedido.problema_descricao} />
+                <Field label="Notas" value={pedido.notas} />
+              </Section>
+            )}
+            {pedido.tipo_pedido !== 'reparacao' && (
             <Section title="Peça">
               {pedido.imagem_url && (
                 <img
@@ -358,6 +373,7 @@ export default function AdminPedidoDetailPage() {
                 <p style={{ margin: '12px 0 0', color: '#b45309', fontSize: 13 }}>⚠️ Nenhum STL gerado antes da submissão</p>
               )}
             </Section>
+            )}
 
             {pedido.tipo_pedido === 'proposta' && (
               <Section title="Empresa">

@@ -1,9 +1,14 @@
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import Link from 'next/link';
 
+// Lê sempre da base de dados: sem isto o Next gera a página no deploy e os pedidos novos
+// (ex.: reparações PPtronica) só apareciam depois do deploy seguinte.
+export const dynamic = 'force-dynamic';
+
 interface Pedido {
   id: string;
-  design_nome: string;
+  design_nome: string | null;
+  equipamento: string | null;
   contacto_nome: string;
   contacto_email: string;
   empresa: string | null;
@@ -38,7 +43,7 @@ export default async function AdminPedidosPage() {
 
   const { data: pedidos, error } = await supabase
     .from('prod_pedidos_orcamento')
-    .select('id, design_nome, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
+    .select('id, design_nome, equipamento, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
     .order('created_at', { ascending: false });
 
   return (
@@ -89,14 +94,16 @@ export default async function AdminPedidosPage() {
                         {shortId(p.id)}
                       </td>
                       <td style={{ padding: '14px 20px' }}>
-                        {p.tipo_pedido === 'proposta' ? (
+                        {p.tipo_pedido === 'reparacao' ? (
+                          <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: '#164e63', color: '#67e8f9' }}>🔧 Reparação</span>
+                        ) : p.tipo_pedido === 'proposta' ? (
                           <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: '#713f12', color: '#fde68a' }}>🤝 Proposta</span>
                         ) : (
                           <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: '#1e293b', color: '#94a3b8' }}>📦 Encomenda</span>
                         )}
                       </td>
                       <td style={{ padding: '14px 20px', fontWeight: 600, color: '#f1f5f9', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.design_nome}
+                        {p.design_nome ?? p.equipamento ?? '—'}
                       </td>
                       <td style={{ padding: '14px 20px', color: '#cbd5e1', fontSize: 14 }}>
                         {p.contacto_nome}
