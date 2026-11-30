@@ -178,7 +178,9 @@ export default function AdminDashboard() {
       const res = await fetch('/api/enviar-campanha', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ campanha_id: camp.id }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Erro desconhecido');
-      setNewsletterMsg({ id: camp.id, texto: `✓ Enviado a ${json.enviados} utilizadores (${segLabel})`, tipo: 'ok' });
+      setNewsletterMsg(json.falhados
+        ? { id: camp.id, texto: `Enviado a ${json.enviados}, falhou para ${json.falhados}: ${json.primeiroErro}`, tipo: 'erro' }
+        : { id: camp.id, texto: `✓ Enviado a ${json.enviados} utilizadores (${segLabel})`, tipo: 'ok' });
     } catch (err: unknown) {
       setNewsletterMsg({ id: camp.id, texto: err instanceof Error ? err.message : 'Erro ao enviar', tipo: 'erro' });
     } finally { setEnviandoId(null); }

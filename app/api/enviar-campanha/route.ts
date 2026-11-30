@@ -92,23 +92,43 @@ export async function POST(request: NextRequest) {
   `;
 
   // Enviar em lotes de 50 para não exceder rate limits
+  // O SDK do Resend não lança exceção quando o envio é recusado: devolve { error }.
+  // Antes contávamos tudo como enviado; agora contamos as falhas e mostramos o motivo.
   const batchSize = 50;
   let enviados = 0;
+  let falhados = 0;
+  let primeiroErro: string | null = null;
 
   for (let i = 0; i < emails.length; i += batchSize) {
     const lote = emails.slice(i, i + batchSize);
-    await Promise.all(
+    const resultados = await Promise.all(
       lote.map(email =>
         resend.emails.send({
           from: fromEmail,
           to: email,
           subject: campanha.titulo,
           html,
-        })
+        }).catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }))
       )
     );
-    enviados += lote.length;
+    for (const r of resultados) {
+      if (r.error) {
+        falhados++;
+        if (!primeiroErro) primeiroErro = r.error.message;
+      } else {
+        enviados++;
+      }
+    }
   }
 
-  return NextResponse.json({ success: true, enviados, segmento });
+  if (falhados > 0) console.error('[enviar-campanha] falhas Resend:', falhados, primeiroErro);
+
+  if (enviados === 0) {
+    return NextResponse.json(
+      { error: `O Resend recusou os ${falhados} envios: ${primeiroErro ?? 'erro desconhecido'}`, enviados, falhados },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json({ success: true, enviados, falhados, primeiroErro, segmento });
 }
