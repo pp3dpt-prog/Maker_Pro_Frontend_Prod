@@ -142,8 +142,8 @@ export default async function MakersPage() {
           </Link>
         )}
 
-        {/* Calculadora de custos — ferramenta grátis para makers */}
-        {(isAdmin || isMakerTipo(perfil?.tipo_utilizador)) && (
+        {/* Calculadora de custos — só tipo 'maker' e admin */}
+        {(isAdmin || perfil?.tipo_utilizador === 'maker') && (
           <Link href="/makers/calculadora" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginTop: 12, padding: '18px 22px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, textDecoration: 'none' }}>
             <span style={{ fontSize: 28 }}>🧮</span>
             <div>

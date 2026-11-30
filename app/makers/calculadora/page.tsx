@@ -15,7 +15,8 @@ export default async function CalculadoraMakersPage() {
   const viewer = await getViewer();
   if (!viewer.userId) redirect('/login?redirect=/makers/calculadora');
 
-  if (!viewer.isMaker && !viewer.isAdmin) {
+  // Só utilizadores do tipo 'maker' (não 'ambos') e admin.
+  if (viewer.tipo !== 'maker' && !viewer.isAdmin) {
     return (
       <main style={{ background: '#080c10', minHeight: '100vh' }}>
         <div style={{ maxWidth: 640, margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
