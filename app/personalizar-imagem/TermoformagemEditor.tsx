@@ -2,8 +2,9 @@
 
 // Editor da Termoformagem (generation_schema.engine = "termoformagem"):
 //  • modelo "kit"     (gerador termoformagem-molde)   — molde macho + fêmea + moldura em 2 peças
-//  • modelo "enfeite" (gerador termoformagem-enfeite) — enfeite em 2 metades com folha em rede,
-//    lingueta com rosca e parafuso com argola
+//  • modelo "enfeite" (gerador termoformagem-enfeite) — enfeite em 2 metades com folha em rede;
+//    no topo, meio gargalo roscado em cada metade + tampa (rosca fêmea) com argola que as junta;
+//    em baixo, dobradiça de encaixe (nó em cada folha + peça à parte; as metades abrem por cima)
 //
 // A forma vem de uma FORMA PRONTA (lib/formasTermo.js) ou de uma imagem/SVG carregada (o backend
 // vetoriza em /api/vetorizar; com várias cores, as cores podem sair em relevo). Toda a geometria é
@@ -15,7 +16,7 @@ import { OrbitControls, Environment } from '@react-three/drei';
 import * as THREE from 'three';
 import DownloadStlButton from '@/components/DownloadStlButton';
 // @ts-ignore — módulo JS partilhado com o backend (Maker_Pro_Docker_Prod/app/termoformagem.js)
-import { gerarTermoformagem } from '@/lib/termoformagem';
+import { gerarTermoformagem, glifoDeTypeface, FONTES_TERMO, fonteTermo } from '@/lib/termoformagem';
 // @ts-ignore — módulo JS partilhado com o backend (Maker_Pro_Docker_Prod/app/formasTermo.js)
 import { LISTA_FORMAS } from '@/lib/formasTermo';
 
@@ -30,9 +31,10 @@ type Resultado = {
   g: Record<string, any>;
   pecas: Peca[];
   formada: number[];
+  montagem?: { cor: string; tris: number[] }[];
   avisos: string[];
   origem: 'imagem' | 'pronta';
-  info: { hx: number; hy: number; Hf: number; nVent: number; simetrica?: boolean; larguraForma: number; alturaForma: number; temRelevo?: boolean; parafusoMm?: number };
+  info: { hx: number; hy: number; Hf: number; simetrica?: boolean; larguraForma: number; alturaForma: number; temRelevo?: boolean; dobradica?: boolean };
 };
 
 type Props = {
@@ -51,13 +53,48 @@ const PADRAO_KIT = {
   fonte: 'pronta', forma: 'coracao', num_cores: 1, remover_fundo: 1, tolerancia: 40,
   largura_mm: 60, altura_mm: 20, perfil: 'saida', draft_graus: 5, raio_topo_mm: 1.5, relevo_mm: 0,
   espessura_chapa_mm: 0.5, contorno_mm: 10, espessura_base_mm: 4, pinos: 1,
-  furo_ventilacao_mm: 1.2, espaco_ventilacao_mm: 8, moldura_largura_mm: 18, espessura_moldura_mm: 4,
+  moldura_largura_mm: 18, espessura_moldura_mm: 4,
 };
 const PADRAO_ENFEITE = {
   fonte: 'pronta', forma: 'bola_natal', num_cores: 1, remover_fundo: 1, tolerancia: 40,
   largura_mm: 80, altura_mm: 18, espessura_folha_mm: 0.8, aba_mm: 6, celula_mm: 6, haste_mm: 1.2,
-  altura_rosca_mm: 5, contorno_mm: 14, espessura_base_mm: 4, pinos: 1, furo_ventilacao_mm: 1.2, espaco_ventilacao_mm: 8,
+  altura_rosca_mm: 5, dobradica: 1, gargalo_mm: 9, contorno_mm: 14, espessura_base_mm: 4, pinos: 1,
+  // texto/SVG na rede de cada metade
+  marca_borda_mm: 0.5,
+  marca_a_tipo: 'nenhum', marca_a_texto: '', marca_a_fonte: 'Lobster', marca_a_tamanho_mm: 20, marca_a_largura_mm: 40, marca_a_x_mm: 0, marca_a_y_mm: 0, marca_a_rot: 0,
+  marca_b_tipo: 'nenhum', marca_b_texto: '', marca_b_fonte: 'Lobster', marca_b_tamanho_mm: 20, marca_b_largura_mm: 40, marca_b_x_mm: 0, marca_b_y_mm: 0, marca_b_rot: 0,
 };
+
+type Lado = 'a' | 'b';
+const ft = (id: string) => fonteTermo(id) as { id: string; nome: string; ttf: string; json: string };
+type Glifo = (ch: string) => { avanco: number; cmds: any[] } | null;
+
+// fontes typeface (public/fonts) já carregadas, partilhadas entre editores
+const cacheFontes = new Map<string, Promise<Glifo>>();
+function carregarFonteTermo(id: string): Promise<Glifo> {
+  const f = ft(id);
+  if (!cacheFontes.has(f.json)) {
+    cacheFontes.set(f.json, fetch(`/fonts/${f.json}.json`).then(r => {
+      if (!r.ok) throw new Error('Fonte indisponível');
+      return r.json();
+    }).then(d => glifoDeTypeface(d) as Glifo).catch(e => { cacheFontes.delete(f.json); throw e; }));
+  }
+  return cacheFontes.get(f.json)!;
+}
+
+async function vetorizar(imagePath: string): Promise<Vetor> {
+  const r = await fetch('/api/auth/refresh', { method: 'POST' });
+  const { access_token } = r.ok ? await r.json() : {};
+  if (!access_token) throw new Error('Inicia sessão para processar a imagem.');
+  const res = await fetch('/api/vetorizar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access_token}` },
+    body: JSON.stringify({ image_path: imagePath, num_cores: 1, remover_fundo: 1, tolerancia: 40 }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? 'Erro ao processar a imagem.');
+  return json.vetor;
+}
 
 const c = {
   bloco: { padding: 14, background: '#0f172a', border: '1px solid #1e293b', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 } as React.CSSProperties,
@@ -102,8 +139,60 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
   const [vetor, setVetor] = useState<Vetor | null>(null);
   const [estado, setEstado] = useState<'idle' | 'upload' | 'vetor' | 'erro'>('idle');
   const [erro, setErro] = useState('');
-  const [vista, setVista] = useState<'molde' | 'final' | 'pecas'>('molde');
+  const [vista, setVista] = useState<'molde' | 'final' | 'pecas' | 'folhas'>('molde');
   const [aberto, setAberto] = useState(true);
+
+  // ── Texto / SVG na rede de cada metade (só enfeite) ──
+  const [lado, setLado] = useState<Lado>('a');
+  const [glifos, setGlifos] = useState<Record<string, Glifo>>({});
+  const [vetorMarca, setVetorMarca] = useState<Record<Lado, Vetor | null>>({ a: null, b: null });
+  const [nomeMarca, setNomeMarca] = useState<Record<Lado, string>>({ a: '', b: '' });
+  const [estadoMarca, setEstadoMarca] = useState<Record<Lado, string>>({ a: '', b: '' });
+  const fontesUsadas = enfeite ? (['a', 'b'] as Lado[]).filter(l => p[`marca_${l}_tipo`] === 'texto').map(l => ft(p[`marca_${l}_fonte`]).id) : [];
+  const chaveFontes = fontesUsadas.join('|');
+  useEffect(() => {
+    for (const id of fontesUsadas) {
+      if (glifos[id]) continue;
+      carregarFonteTermo(id).then(g => setGlifos(prev => ({ ...prev, [id]: g }))).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveFontes]);
+
+  async function escolherSvgMarca(l: Lado, file: File | undefined) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { setEstadoMarca(prev => ({ ...prev, [l]: 'Ficheiro demasiado grande (máx. 8 MB).' })); return; }
+    const ehSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+    setEstadoMarca(prev => ({ ...prev, [l]: 'A carregar…' }));
+    try {
+      const path = await onUpload(ehSvg && !file.type ? new File([file], file.name, { type: 'image/svg+xml' }) : file);
+      setEstadoMarca(prev => ({ ...prev, [l]: 'A ler o desenho…' }));
+      const v = await vetorizar(path);
+      setVetorMarca(prev => ({ ...prev, [l]: v }));
+      setNomeMarca(prev => ({ ...prev, [l]: file.name }));
+      setP(prev => ({ ...prev, [`marca_${l}_image_path`]: path, [`marca_${l}_tipo`]: 'svg' }));
+      setEstadoMarca(prev => ({ ...prev, [l]: '' }));
+    } catch (e: any) {
+      setEstadoMarca(prev => ({ ...prev, [l]: /mime|type|svg/i.test(e.message) ? 'O servidor recusou este tipo de ficheiro. Experimenta exportar como PNG.' : e.message }));
+    }
+  }
+
+  function copiarMarca(de: Lado, para: Lado) {
+    setP(prev => {
+      const n = { ...prev };
+      for (const k of ['tipo', 'texto', 'fonte', 'tamanho_mm', 'largura_mm', 'x_mm', 'y_mm', 'rot', 'image_path']) n[`marca_${para}_${k}`] = prev[`marca_${de}_${k}`];
+      return n;
+    });
+    setVetorMarca(prev => ({ ...prev, [para]: prev[de] }));
+    setNomeMarca(prev => ({ ...prev, [para]: prev[de] }));
+  }
+
+  const marcas = useMemo(() => {
+    if (!enfeite) return null;
+    const m: Record<string, { glifo?: Glifo; vetor?: Vetor | null }> = {};
+    for (const l of ['a', 'b'] as Lado[]) m[l] = { glifo: glifos[ft(p[`marca_${l}_fonte`]).id], vetor: vetorMarca[l] };
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enfeite, glifos, vetorMarca, p.marca_a_fonte, p.marca_b_fonte]);
 
   // vetorização (só com imagem): relevo precisa de várias cores
   const pedido = useState(() => ({ current: 0 }))[0];
@@ -154,13 +243,14 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
   const pd = useDeferredValue(p);
   const resultado = useMemo<{ res: Resultado | null; erro: string }>(() => {
     if (pd.fonte === 'imagem' && !vetor) return { res: null, erro: '' };
-    try { return { res: (gerarTermoformagem as any)(pd.fonte === 'imagem' ? vetor : null, pd, { final: false, modelo }) as Resultado, erro: '' }; }
+    try { return { res: (gerarTermoformagem as any)(pd.fonte === 'imagem' ? vetor : null, pd, { final: false, modelo, marcas }) as Resultado, erro: '' }; }
     catch (e: any) { return { res: null, erro: e.message }; }
-  }, [vetor, pd, modelo]);
+  }, [vetor, pd, modelo, marcas]);
   const res = resultado.res;
 
   const paramsDownload = useMemo(() => ({ ...p, modelo, ...(p.fonte === 'imagem' ? { image_path: imagePath, num_cores: numCores } : {}) }), [p, imagePath, modelo, numCores]);
-  const podeDescarregar = canDownload && !!res && (p.fonte === 'pronta' || !!imagePath);
+  const marcaPendente = enfeite && (['a', 'b'] as Lado[]).some(l => p[`marca_${l}_tipo`] === 'svg' && !p[`marca_${l}_image_path`]);
+  const podeDescarregar = canDownload && !!res && (p.fonte === 'pronta' || !!imagePath) && !marcaPendente;
 
   return (
     <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start', padding: '20px 24px 40px' }}>
@@ -244,8 +334,11 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
               <Slider label="Tamanho das células da rede" valor={p.celula_mm} min={3} max={15} passo={0.5} onChange={v => set('celula_mm', v)} />
               <Slider label="Espessura das hastes" valor={p.haste_mm} min={0.8} max={3} passo={0.1} onChange={v => set('haste_mm', arred(v))} />
               <Slider label="Contorno liso (união das metades)" valor={p.aba_mm} min={3} max={15} passo={0.5} onChange={v => set('aba_mm', v)} />
-              <Slider label="Altura do reforço da rosca" valor={p.altura_rosca_mm} min={3} max={10} passo={0.5} onChange={v => set('altura_rosca_mm', v)} />
-              <p style={c.ajuda}>As duas metades são iguais: a A tem rosca na lingueta de cima, a B um furo. O parafuso com argola une-as e serve para pendurar.</p>
+              <Slider label="Comprimento do gargalo roscado" valor={p.gargalo_mm} min={6} max={15} passo={0.5} onChange={v => set('gargalo_mm', v)} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#cbd5e1' }}>
+                <input type="checkbox" checked={!!p.dobradica} onChange={e => set('dobradica', e.target.checked ? 1 : 0)} /> Dobradiça em baixo (as metades abrem por cima)
+              </label>
+              <p style={c.ajuda}>Cada metade tem meio gargalo roscado no topo: com as metades costas com costas formam um gargalo inteiro, onde enrosca a tampa com argola — junta as duas metades e serve para pendurar.{p.dobradica ? ' Em baixo, cada folha acaba num nó e a dobradiça (peça à parte) encaixa nos dois: sem a tampa, as metades abrem por completo (até 90° cada) sem forçar. Se a dobradiça partir, imprime-se outra.' : ''}</p>
             </>
           ) : (
             <>
@@ -258,14 +351,70 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
             <input type="checkbox" checked={!!p.pinos} onChange={e => set('pinos', e.target.checked ? 1 : 0)} /> Pinos de alinhamento macho ↔ fêmea
           </label>
           <details>
-            <summary style={{ ...c.ajuda, cursor: 'pointer', color: '#cbd5e1' }}>Ventilação e base</summary>
+            <summary style={{ ...c.ajuda, cursor: 'pointer', color: '#cbd5e1' }}>Base dos moldes</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-              <Slider label="Diâmetro dos furos de ventilação" valor={p.furo_ventilacao_mm} min={0.8} max={2} passo={0.1} onChange={v => set('furo_ventilacao_mm', arred(v))} />
-              <Slider label="Espaço entre furos" valor={p.espaco_ventilacao_mm} min={4} max={15} passo={1} onChange={v => set('espaco_ventilacao_mm', v)} />
               <Slider label="Espessura da base dos moldes" valor={p.espessura_base_mm} min={2} max={10} passo={0.5} onChange={v => set('espessura_base_mm', v)} />
             </div>
           </details>
         </div>
+
+        {enfeite && (() => {
+          const k = (n: string) => `marca_${lado}_${n}`;
+          const tipo = p[k('tipo')] ?? 'nenhum';
+          const outro: Lado = lado === 'a' ? 'b' : 'a';
+          return (
+            <div style={c.bloco}>
+              <p style={c.titulo}>4 · Texto ou desenho na rede</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(['a', 'b'] as Lado[]).map(l => (
+                  <button key={l} type="button" style={c.seg(lado === l)} onClick={() => setLado(l)}>
+                    Metade {l.toUpperCase()}{p[`marca_${l}_tipo`] && p[`marca_${l}_tipo`] !== 'nenhum' ? ' ●' : ''}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {([['nenhum', 'Nada'], ['texto', '🔤 Texto'], ['svg', '🖼️ SVG / imagem']] as const).map(([v, t]) => (
+                  <button key={v} type="button" style={c.seg(tipo === v)} onClick={() => set(k('tipo'), v)}>{t}</button>
+                ))}
+              </div>
+              {tipo === 'texto' && (
+                <>
+                  <textarea value={p[k('texto')] ?? ''} rows={2} maxLength={92} placeholder={'Ex.: Ana\n2026 (até 3 linhas)'}
+                    onChange={e => set(k('texto'), e.target.value.split('\n').slice(0, 3).join('\n'))}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#f1f5f9', fontSize: 14, fontFamily: 'inherit', resize: 'vertical' }} />
+                  <select value={ft(p[k('fonte')]).id} onChange={e => set(k('fonte'), e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#f1f5f9', fontSize: 13, fontFamily: 'inherit' }}>
+                    {(FONTES_TERMO as { id: string; nome: string }[]).map(f => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                  </select>
+                  {!glifos[ft(p[k('fonte')]).id] && <p style={c.ajuda}>A carregar a fonte…</p>}
+                  <Slider label="Tamanho da letra" valor={p[k('tamanho_mm')]} min={5} max={60} passo={1} onChange={v => set(k('tamanho_mm'), v)} />
+                </>
+              )}
+              {tipo === 'svg' && (
+                <>
+                  <label style={{ ...c.seg(false), textAlign: 'center', padding: '12px 10px', borderStyle: 'dashed' }}>
+                    <input type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                      onChange={e => { escolherSvgMarca(lado, e.target.files?.[0]); e.target.value = ''; }} disabled={!userId} />
+                    {!userId ? '🔒 Inicia sessão para carregar' : estadoMarca[lado] && /^A /.test(estadoMarca[lado]) ? estadoMarca[lado] : nomeMarca[lado] ? `📄 ${nomeMarca[lado]} — trocar` : p[k('image_path')] ? '📄 Desenho carregado — trocar' : '📁 Escolher SVG ou PNG'}
+                  </label>
+                  {estadoMarca[lado] && !/^A /.test(estadoMarca[lado]) && <p style={{ ...c.ajuda, color: '#f87171' }}>{estadoMarca[lado]}</p>}
+                  <Slider label="Largura do desenho" valor={p[k('largura_mm')]} min={5} max={150} passo={1} onChange={v => set(k('largura_mm'), v)} />
+                  <p style={c.ajuda}>As partes escuras do desenho ficam cheias; funciona melhor com logótipos e silhuetas de uma cor.</p>
+                </>
+              )}
+              {tipo !== 'nenhum' && (
+                <>
+                  <Slider label="Posição horizontal" valor={p[k('x_mm')]} min={-60} max={60} passo={0.5} onChange={v => set(k('x_mm'), v)} />
+                  <Slider label="Posição vertical" valor={p[k('y_mm')]} min={-60} max={60} passo={0.5} onChange={v => set(k('y_mm'), v)} />
+                  <Slider label="Rotação" valor={p[k('rot')]} min={-180} max={180} passo={1} unidade="°" onChange={v => set(k('rot'), v)} />
+                  <Slider label="Contorno cheio à volta (as 2 metades)" valor={p.marca_borda_mm} min={0} max={3} passo={0.1} onChange={v => set('marca_borda_mm', arred(v))} />
+                  <button type="button" style={{ ...c.seg(false), flex: 'none' }} onClick={() => copiarMarca(lado, outro)}>Copiar para a metade {outro.toUpperCase()}</button>
+                </>
+              )}
+              <p style={c.ajuda}>O texto ou desenho fica cheio no meio da rede, preso às hastes à volta — nada fica solto. Vê-o na vista “🧾 Folhas”. Letras grossas e maiores do que 2 células leem-se melhor.</p>
+            </div>
+          );
+        })()}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {downloadsInfo && (
@@ -299,7 +448,7 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
           )}
           {res && (
             <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {([['molde', '🧩 Molde'], ['final', enfeite ? '🎄 Enfeite' : '✨ Peça formada'], ['pecas', '🖨️ Peças']] as const).map(([k, t]) => (
+              {([['molde', '🧩 Molde'], ['final', enfeite ? '🎄 Enfeite' : '✨ Peça formada'], ...(enfeite ? [['folhas', '🧾 Folhas']] as const : []), ['pecas', '🖨️ Peças']] as const).map(([k, t]) => (
                 <button key={k} type="button" style={c.vista(vista === k)} onClick={() => setVista(k)}>{t}</button>
               ))}
               {vista === 'molde' && <button type="button" style={c.vista(!aberto)} onClick={() => setAberto(v => !v)}>{aberto ? '⬇ Prensar' : '⬆ Abrir'}</button>}
@@ -323,7 +472,7 @@ export default function TermoformagemEditor({ designId, nome, modelo, userId, ca
               </p>
             ))}
             <p style={{ ...c.ajuda, color: '#cbd5e1' }}>{enfeite ? 'guia_enfeite.txt' : 'guia_termoformagem.txt'} — passo a passo para imprimir, formar e montar</p>
-            <p style={c.ajuda}>{res.info.nVent} furos de ventilação na fêmea{p.pinos ? ' · 4 pinos de alinhamento' : ''}{enfeite && res.info.simetrica === false ? ' · forma assimétrica: moldes próprios para a metade B' : ''}</p>
+            <p style={c.ajuda}>Para usar à mão: aquece a folha com o secador e prensa os dois moldes — sem vácuo nem furos de ar{p.pinos ? ' · 4 pinos de alinhamento' : ''}{enfeite && res.info.simetrica === false ? ' · forma assimétrica: moldes próprios para a metade B' : ''}</p>
             {res.avisos.map((a, i) => <p key={i} style={{ ...c.ajuda, color: '#fbbf24' }}>⚠ {a}</p>)}
           </div>
         )}
@@ -357,7 +506,7 @@ function Malha({ tris, cor, opacidade = 1, position, rotation }: {
 }
 
 /** Vistas: molde montado (fêmea virada por cima do macho), peça final, peças lado a lado. */
-function Cena({ res, vista, aberto }: { res: Resultado; vista: 'molde' | 'final' | 'pecas'; aberto: boolean }) {
+function Cena({ res, vista, aberto }: { res: Resultado; vista: 'molde' | 'final' | 'pecas' | 'folhas'; aberto: boolean }) {
   const { g, info } = res;
   const por = Object.fromEntries(res.pecas.map(pc => [pc.id, pc]));
   const enfeite = g.modelo === 'enfeite';
@@ -369,18 +518,21 @@ function Cena({ res, vista, aberto }: { res: Resultado; vista: 'molde' | 'final'
       <group position={[0, 0, enfeite ? info.Hf / 2 : 0]}>
         <Malha tris={res.formada} cor={enfeite ? '#f472b6' : '#bfe3ff'} opacidade={enfeite ? 1 : 0.85} />
         {enfeite && <Malha tris={res.formada} cor="#c084fc" rotation={[0, Math.PI, 0]} position={[0, 0, -g.espChapaMm * 2]} />}
+        {/* linguetas, reforços das roscas e parafusos de união, já montados */}
+        {enfeite && (res.montagem ?? []).map((m, i) => <Malha key={i} tris={m.tris} cor={m.cor} />)}
       </group>
     );
   }
 
-  if (vista === 'pecas') {
-    // lado a lado, pela ordem, com 12 mm entre elas
-    const caixas = res.pecas.map(pc => { const geo = malhaDe(pc.tris); const bb = geo?.boundingBox; geo?.dispose(); return bb ? { w: bb.max.x - bb.min.x, cx: (bb.max.x + bb.min.x) / 2, cy: (bb.max.y + bb.min.y) / 2 } : { w: 0, cx: 0, cy: 0 }; });
+  if (vista === 'pecas' || vista === 'folhas') {
+    // lado a lado, pela ordem, com 12 mm entre elas ("folhas": só as duas folhas em rede)
+    const lista = vista === 'folhas' ? res.pecas.filter(pc => pc.id.startsWith('folha')) : res.pecas;
+    const caixas = lista.map(pc => { const geo = malhaDe(pc.tris); const bb = geo?.boundingBox; geo?.dispose(); return bb ? { w: bb.max.x - bb.min.x, cx: (bb.max.x + bb.min.x) / 2, cy: (bb.max.y + bb.min.y) / 2 } : { w: 0, cx: 0, cy: 0 }; });
     const total = caixas.reduce((s, b) => s + b.w, 0) + 12 * (caixas.length - 1);
     let x = -total / 2;
     return (
       <group>
-        {res.pecas.map((pc, i) => {
+        {lista.map((pc, i) => {
           const b = caixas[i];
           const pos: [number, number, number] = [x + b.w / 2 - b.cx, -b.cy, 0];
           x += b.w + 12;

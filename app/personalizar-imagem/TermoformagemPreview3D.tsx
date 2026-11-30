@@ -6,7 +6,7 @@
 // A silhueta vem do MESMO motor de vetorização do porta-chaves de imagem
 // (potrace/Resvg — só corre no servidor, por isso /api/vetorizar), mas a
 // geometria do molde (cone/arredondamento do macho, cavidade com folga
-// constante, furos de ventilação) é feita aqui com lib/termoformagem.js —
+// constante) é feita aqui com lib/termoformagem.js —
 // o MESMO ficheiro que gera o STL final no backend (Maker_Pro_Docker_Prod/
 // app/termoformagem.js) — por isso a pré-visualização é exatamente o que sai.
 
@@ -48,8 +48,7 @@ function Modelo({ which, vetor, params, onTamanho }: {
     }
   }, [vetor, which,
     params.largura_mm, params.altura_mm, params.espessura_chapa_mm, params.contorno_mm,
-    params.draft_graus, params.raio_topo_mm, params.moldura_largura_mm, params.espessura_moldura_mm,
-    params.furo_ventilacao_mm, params.espaco_ventilacao_mm]);
+    params.draft_graus, params.raio_topo_mm, params.moldura_largura_mm, params.espessura_moldura_mm]);
 
   useEffect(() => {
     if (!geo) return;
