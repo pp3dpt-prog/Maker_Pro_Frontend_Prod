@@ -6,6 +6,7 @@ import Link from 'next/link';
 import CreateCouponForm from '@/components/admin/CreateCouponForm';
 import ThumbnailsTab from '@/components/admin/ThumbnailsTab';
 import LogsTab from '@/components/admin/LogsTab';
+import Carteira from '@/components/admin/carteira/Carteira';
 import type { CSSProperties, ReactNode } from 'react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -482,6 +483,8 @@ export default function AdminDashboard() {
                 </div>
               </Link>
             </div>
+
+            <Carteira />
           </>
         )}
 
