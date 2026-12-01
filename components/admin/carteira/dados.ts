@@ -45,6 +45,7 @@ export interface Artigo {
 export interface Movimento {
   id: string; artigo_id: string; data: string; tipo: string; quantidade: number; valor_cents: number | null;
   entidade: string | null; pago: boolean; fatura_estado: FaturaEstado; fatura_numero: string | null; notas: string | null;
+  encomenda_id: string | null;
 }
 
 export const ESTADOS_LOJA_PAGOS = ['pago', 'enviado', 'entregue'];
@@ -140,6 +141,7 @@ export async function carregarTudo() {
   const movimentos = (mov.data ?? []) as Movimento[];
   for (const m of movimentos) {
     if ((m.tipo !== 'compra' && m.tipo !== 'venda') || !m.valor_cents) continue;
+    if (m.encomenda_id) continue; // vendas pela loja: o dinheiro já está na encomenda
     const a = nomeArtigo.get(m.artigo_id);
     linhas.push({
       key: `inventario:${m.id}`, origem: 'inventario', origemId: m.id, tipo: m.tipo === 'compra' ? 'despesa' : 'receita',

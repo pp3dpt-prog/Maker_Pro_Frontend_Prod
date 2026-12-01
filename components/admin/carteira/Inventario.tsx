@@ -3,7 +3,7 @@
 // 🧵 Inventário — filamentos, tintas e outros materiais.
 // Stock = compras + ajustes − (vendas + uso próprio + produção + perdas).
 // Cada artigo tem mínimo (vermelho: encomendar já) e "avisar a partir de" (amarelo: a acabar).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
 import {
@@ -148,6 +148,7 @@ export default function Inventario({ artigos, movimentos, onChange }: { artigos:
                   <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #1e293b' }}>
                     <FormMovimento artigo={a} onDone={onChange} />
                     <ListaMovimentos artigo={a} movimentos={movimentos.filter(m => m.artigo_id === a.id)} onChange={onChange} />
+                    <LigacoesLoja artigo={a} />
                     <details style={{ marginTop: 14 }}>
                       <summary style={{ cursor: 'pointer', fontSize: 13, color: '#94a3b8' }}>✏️ Editar artigo (mínimo, aviso, fornecedor…)</summary>
                       <div style={{ marginTop: 12 }}><FormArtigo artigo={a} onDone={onChange} /></div>
@@ -340,7 +341,7 @@ function ListaMovimentos({ artigo, movimentos, onChange }: { artigo: Artigo; mov
                   {entra ? '+' : '−'}{fmtQtd(Math.abs(Number(m.quantidade)))} {artigo.unidade}
                 </td>
                 <td style={{ ...s.td, padding: '8px 12px', fontSize: 12 }}>{m.valor_cents != null ? eur(m.valor_cents) : ''}</td>
-                <td style={{ ...s.td, padding: '8px 12px', fontSize: 12, color: '#8a96aa' }}>{[m.entidade, m.notas].filter(Boolean).join(' · ')}</td>
+                <td style={{ ...s.td, padding: '8px 12px', fontSize: 12, color: '#8a96aa' }}>{m.encomenda_id && <span title="Descontado automaticamente pela loja">🛒 </span>}{[m.entidade, m.notas].filter(Boolean).join(' · ')}</td>
                 <td style={{ ...s.td, padding: '8px 12px' }}>
                   <button onClick={() => apagar(m)} title="Apagar" style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>✕</button>
                 </td>
@@ -349,6 +350,98 @@ function ListaMovimentos({ artigo, movimentos, onChange }: { artigo: Artigo; mov
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// ─── Ligações à loja: o que cada produto gasta/vende deste artigo ───────────
+
+interface ProdutoLoja { id: string; nome: string; estado: string; variantes: { id: string; cor: string | null; tamanho: string | null }[] }
+interface Ligacao { id: string; produto_id: string; variante_id: string | null; quantidade: number; modo: 'producao' | 'venda' }
+
+let cacheProdutos: ProdutoLoja[] | null = null;
+async function carregarProdutos(): Promise<ProdutoLoja[]> {
+  if (cacheProdutos) return cacheProdutos;
+  const { data } = await supabase.from('prod_loja_produtos')
+    .select('id, nome, estado, prod_loja_variantes(id, cor, tamanho)').order('nome');
+  cacheProdutos = (data ?? []).map((p: any) => ({ id: p.id, nome: p.nome, estado: p.estado, variantes: p.prod_loja_variantes ?? [] }));
+  return cacheProdutos;
+}
+
+function LigacoesLoja({ artigo }: { artigo: Artigo }) {
+  const [produtos, setProdutos] = useState<ProdutoLoja[]>([]);
+  const [ligs, setLigs] = useState<Ligacao[]>([]);
+  const [prodId, setProdId] = useState('');
+  const [varId, setVarId] = useState('');
+  const [qtd, setQtd] = useState('');
+  const [modo, setModo] = useState<'producao' | 'venda'>(artigo.revenda ? 'venda' : 'producao');
+  const [msg, setMsg] = useState('');
+
+  const carregar = async () => {
+    const [ps, { data }] = await Promise.all([
+      carregarProdutos(),
+      supabase.from('prod_inv_ligacoes').select('id, produto_id, variante_id, quantidade, modo').eq('artigo_id', artigo.id),
+    ]);
+    setProdutos(ps); setLigs((data ?? []) as Ligacao[]);
+  };
+  useEffect(() => { carregar(); }, [artigo.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const prod = produtos.find(p => p.id === prodId);
+  const nomeVar = (v: { cor: string | null; tamanho: string | null }) => [v.cor, v.tamanho].filter(Boolean).join(' / ') || '(sem nome)';
+
+  async function adicionar() {
+    const q = paraNum(qtd);
+    if (!prodId || !q || q <= 0) { setMsg('Escolhe o produto e a quantidade por unidade.'); return; }
+    const { error } = await supabase.from('prod_inv_ligacoes').insert({ produto_id: prodId, variante_id: varId || null, artigo_id: artigo.id, quantidade: q, modo });
+    if (error) { setMsg('Erro: ' + error.message); return; }
+    setMsg(''); setQtd(''); setVarId(''); carregar();
+  }
+  async function remover(id: string) {
+    await supabase.from('prod_inv_ligacoes').delete().eq('id', id);
+    carregar();
+  }
+
+  return (
+    <div style={{ marginTop: 16 }}>
+      <p style={{ ...s.label, marginBottom: 8 }}>🛒 Ligação à loja — desconta automaticamente quando a encomenda fica paga</p>
+      {ligs.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+          {ligs.map(l => {
+            const p = produtos.find(x => x.id === l.produto_id);
+            const v = p?.variantes.find(x => x.id === l.variante_id);
+            return (
+              <div key={l.id} style={{ fontSize: 13, color: '#cbd5e1', display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span>{l.modo === 'venda' ? '💶 vende' : '🖨️ gasta'} <b>{fmtQtd(l.quantidade)} {artigo.unidade}</b> por cada</span>
+                <span style={{ color: '#f1f5f9' }}>{p?.nome ?? 'produto apagado'}</span>
+                <span style={{ color: '#8a96aa' }}>{v ? `· ${nomeVar(v)}` : '· todas as variantes'}</span>
+                <button onClick={() => remover(l.id)} title="Remover" style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>✕</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select value={prodId} onChange={e => { setProdId(e.target.value); setVarId(''); }} style={{ ...s.input, width: 280, padding: '7px 10px', fontSize: 13 }}>
+          <option value="">— produto da loja —</option>
+          {produtos.map(p => <option key={p.id} value={p.id}>{p.nome}{p.estado !== 'ativo' ? ` (${p.estado})` : ''}</option>)}
+        </select>
+        {prod && prod.variantes.length > 0 && (
+          <select value={varId} onChange={e => setVarId(e.target.value)} style={{ ...s.input, width: 180, padding: '7px 10px', fontSize: 13 }}>
+            <option value="">Todas as variantes</option>
+            {prod.variantes.map(v => <option key={v.id} value={v.id}>{nomeVar(v)}</option>)}
+          </select>
+        )}
+        <select value={modo} onChange={e => setModo(e.target.value as any)} style={{ ...s.input, width: 150, padding: '7px 10px', fontSize: 13 }}>
+          <option value="producao">🖨️ Gasta (produção)</option>
+          <option value="venda">💶 Vende o material</option>
+        </select>
+        <input value={qtd} onChange={e => setQtd(e.target.value)} inputMode="decimal" placeholder={`${artigo.unidade} por unidade`} style={{ ...s.input, width: 130, padding: '7px 10px', fontSize: 13 }} />
+        <button style={{ ...s.btnGhost, padding: '7px 14px' }} onClick={adicionar}>+ Ligar</button>
+        {msg && <span style={{ fontSize: 12, color: '#f87171' }}>{msg}</span>}
+      </div>
+      <p style={{ fontSize: 11, color: '#64748b', margin: '6px 0 0' }}>
+        Ex.: “Brincos estrela · Dourado” gasta 4 g deste PLA. Uma ligação a “todas as variantes” soma-se às de cada cor (útil para embalagens ou argolas).
+      </p>
     </div>
   );
 }
