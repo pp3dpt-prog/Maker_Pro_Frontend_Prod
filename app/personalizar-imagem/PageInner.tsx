@@ -301,6 +301,30 @@ export default function PageInner() {
     load();
   }, [designId, familiaParam]);
 
+  // Porta-chaves de imagem: a altura acompanha a proporção da imagem carregada, para a peça ter
+  // o formato da imagem em vez de a esticar/cortar numa caixa fixa. Mesma área útil do
+  // portachaves_imagem.scad / image-proc.js: largura - 2×3 mm de margem; altura - 3 mm de margem
+  // - 9 mm reservados ao furo. Recalcula quando muda a imagem ou a largura (a altura continua
+  // a poder ser mexida à mão depois); fica dentro do mínimo/máximo do slider.
+  const [proporcaoImg, setProporcaoImg] = useState<number | null>(null);   // altura / largura
+  useEffect(() => {
+    if (!previewImageUrl) { setProporcaoImg(null); return; }
+    const img = new Image();
+    img.onload = () => { if (img.naturalWidth > 0) setProporcaoImg(img.naturalHeight / img.naturalWidth); };
+    img.src = previewImageUrl;
+  }, [previewImageUrl]);
+  const larguraPC = params?.largura;
+  useEffect(() => {
+    if (!design || !params || !proporcaoImg || tipoDesign(design) !== 'portachaves') return;
+    const def = (design.generation_schema?.parameters as any)?.altura;
+    if (!def) return;
+    const larg = Number(params.largura ?? 55);
+    const min = Number(def.min ?? 20), max = Number(def.max ?? 80);
+    const alt = Math.max(min, Math.min(max, Math.round((larg - 6) * proporcaoImg + 12)));
+    if (Number(params.altura) !== alt) setParams((p) => (p ? { ...p, altura: alt } : p));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proporcaoImg, larguraPC, design]);
+
   // Upload de imagem
   const handleFileUpload = async (_paramName: string, file: File): Promise<string> => {
     const refreshResp = await fetch('/api/auth/refresh', { method: 'POST' });
