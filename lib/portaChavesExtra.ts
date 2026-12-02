@@ -1,5 +1,6 @@
 // Pré-visualização em tempo real de mais porta-chaves (parâmetro escondido porta_chaves):
 //   "imagem_texto" → porta_chaves_imagem_texto  (imagem nas próprias cores + até 2 linhas de texto por cima)
+//   "frente_verso" → porta_chaves_frente_verso  (o mesmo, com outra imagem e outros textos no verso)
 //   "camisola"     → porta_chaves_camisola      (camisola de futebol às listras com nome e número)
 // Templates em prod_designs (scad_template). As mesmas fórmulas: formas 2D (Clipper) extrudidas.
 // Se mudares um .scad, muda também aqui.
@@ -11,8 +12,8 @@ import type { Font } from 'three-stdlib';
 import { fatiasParaTriangulos } from '@/lib/vetorGeom';
 import { textoShapes, fatorEscala } from '@/lib/etiquetaMochila';
 
-export type ModeloPortaChavesExtra = 'imagem_texto' | 'camisola';
-const MODELOS: Record<string, ModeloPortaChavesExtra> = { imagem_texto: 'imagem_texto', camisola: 'camisola' };
+export type ModeloPortaChavesExtra = 'imagem_texto' | 'frente_verso' | 'camisola';
+const MODELOS: Record<string, ModeloPortaChavesExtra> = { imagem_texto: 'imagem_texto', frente_verso: 'frente_verso', camisola: 'camisola' };
 export const modeloPortaChavesExtra = (p: Record<string, any> | null | undefined): ModeloPortaChavesExtra | null =>
   (p && MODELOS[String(p.porta_chaves)]) || null;
 
@@ -199,5 +200,100 @@ export function construirCamisola(p: Record<string, any>, font: Font | null): Pe
     cor_1: [...extrudir(face(frente, true), 0, CC), ...extrudir(diferenca(face(costas, true), texto), T - CC, T)],
     cor_2: [...extrudir(contorno, CC, T - CC), ...extrudir(face(frente, false), 0, CC), ...extrudir(diferenca(face(costas, false), texto), T - CC, T)],
     texto: extrudir(texto, T - CC, T),
+  };
+}
+
+// ══ Imagem e texto — FRENTE E VERSO (porta_chaves_frente_verso.scad) ══
+// Frente (topo) como construirImagemTexto; verso (virado para a cama) com a imagem e o texto
+// embutidos à face (profundidade_verso), espelhados em X. Sem AMS o verso fica gravado: a imagem
+// em rebaixo com o texto em "ou exclusivo".
+export const imagemVersoFV = (p: Record<string, any>) => (typeof p.imagem_verso === 'string' && p.imagem_verso.startsWith('uploads/') ? p.imagem_verso : '');
+export const numCoresVersoFV = (p: Record<string, any>) =>
+  str(p.cores_imagem_verso, 'Cores da imagem') === 'Cores da imagem' ? lim(Math.round(num(p.num_cores_verso, 4)), 2, 6) : 1;
+export const temTextoFV = (p: Record<string, any>) => ['texto_1', 'texto_2', 'verso_texto_1', 'verso_texto_2'].some((k) => !!str(p[k], ''));
+
+export type PecasFV = PecasPCIT & {
+  verso_imagem: number[]; verso_cores: { tri: number[]; hex: string }[];
+  verso_texto_1: number[]; verso_texto_2: number[]; verso_contorno: number[];
+};
+
+type Face = {
+  ativa: boolean; sil: Path[]; cores: { regiao: Path[]; hex: string }[]; multi: boolean;
+  xmin: number; xmax: number; ymin: number; ymax: number;
+  linhas: { ativo: boolean; ty: number; size: number; reg: Path[] }[];
+  textos: Path[]; area: Path[]; contorno: Path[]; topo: number; fundo: number;
+};
+function face(p: Record<string, any>, font: Font | null, img: ImagemPCIT, verso: boolean): Face {
+  const cont = str(p.contorno_texto, 'Sem contorno') === 'Com contorno', lc = lim(num(p.largura_contorno, 0.8), 0.4, 2);
+  const ams = str(p.impressao, AMS) === AMS;
+  const L = larguraImagemPCIT(p);
+  const multi = ams && str(verso ? p.cores_imagem_verso : p.cores_imagem, 'Cores da imagem') === 'Cores da imagem' && !!img?.cores?.length;
+  const sil = img?.uniao ?? [];
+  const bb = bbox(sil);
+  const tem = sil.length > 0 && Number.isFinite(bb.xmin);
+  const xmin = tem ? bb.xmin : -L / 2, xmax = tem ? bb.xmax : L / 2, ymin = tem ? bb.ymin : -15, ymax = tem ? bb.ymax : 15;
+  const cx = (xmin + xmax) / 2;
+  const k = (n: number, base: string) => (verso ? `${base.replace('texto', 'verso_texto')}` : base).replace('#', String(n));
+  const linhas = [1, 2].map((n) => {
+    const txt = str(p[k(n, 'texto_#')], '');
+    const tam = lim(num(p[k(n, 'tamanho_texto_#')], n === 1 ? 6 : 12), 2, 30);
+    const pos = lim(num(p[k(n, 'posicao_texto_#')], n === 1 ? 80 : 30), -20, 120);
+    const ty = ymin + ((ymax - ymin) * pos) / 100;
+    const esc = txt && font ? Math.max(0.05, Math.min(1, fatorEscala(font, txt, tam, L - 2))) : 1;
+    const size = tam * esc;
+    return { ativo: txt.length > 0, ty, size, reg: txt && font ? mover(textoCentro(font, txt, size), cx, ty) : [] };
+  });
+  const textos = uniao(linhas.flatMap((l) => l.reg));
+  const area = cont ? offset(textos, lc) : textos;
+  const contorno = cont ? diferenca(offset(textos, lc), textos) : [];
+  const topo = Math.max(ymax, ...linhas.map((l) => (l.ativo ? l.ty + l.size * 0.75 + (cont ? lc : 0) : -1e6)));
+  const fundo = Math.min(ymin, ...linhas.map((l) => (l.ativo ? l.ty - l.size * 0.75 - (cont ? lc : 0) : 1e6)));
+  const ativa = !verso || tem || linhas.some((l) => l.ativo);
+  return { ativa, sil, cores: img?.cores ?? [], multi, xmin, xmax, ymin, ymax, linhas, textos, area, contorno, topo, fundo };
+}
+const espelhar = (reg: Path[]) => transformar(reg, (x, y) => [-x, y]);
+
+export function construirFrenteVerso(p: Record<string, any>, font: Font | null, imgF: ImagemPCIT, imgV: ImagemPCIT): PecasFV {
+  const eb = lim(num(p.espessura_base, 2.4), 1.6, 5), ri = lim(num(p.relevo_imagem, 0.8), 0.4, 3), rt = lim(num(p.relevo_texto, 0.6), 0.2, 3);
+  const dv = Math.min(lim(num(p.profundidade_verso, 0.6), 0.2, 1.6), eb - 0.8);
+  const marg = lim(num(p.margem, 2.5), 0.8, 8), furo = lim(num(p.furo_d, 4.5), 3, 8);
+  const forma = str(p.forma, 'Contorno da imagem'), argola = str(p.argola, 'Em cima') === 'Em cima';
+  const ams = str(p.impressao, AMS) === AMS;
+  const F = face(p, font, imgF, false), V = face(p, font, imgV, true);
+
+  const xmin = V.ativa ? Math.min(F.xmin, -V.xmax) : F.xmin, xmax = V.ativa ? Math.max(F.xmax, -V.xmin) : F.xmax;
+  const cx = (xmin + xmax) / 2;
+  const topo = (V.ativa ? Math.max(F.topo, V.topo) : F.topo) + marg;
+  const fundo = (V.ativa ? Math.min(F.fundo, V.fundo) : F.fundo) - marg;
+  const w = xmax - xmin + 2 * marg, h = topo - fundo, ym = (topo + fundo) / 2;
+
+  const formas: Path[] = offset(offset(uniao([...F.sil, ...F.area, ...espelhar([...V.sil, ...V.area])]), marg + 1.5), -1.5);
+  if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
+  else if (forma === 'Círculo') formas.push(circulo(cx, ym, Math.max(w, h, 0.9 * Math.hypot(w, h)) / 2, 96));
+  const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + 0.8;
+  const aba = argola ? [hull(circ(cx, yFuro, rAba), [[cx - rAba, topo - marg - 1], [cx + rAba, topo - marg - 1]])] : [];
+  const furo2d = argola ? [circulo(cx, yFuro, furo / 2, 40)] : [];
+  const base2d = diferenca(uniao([...formas, ...aba]), furo2d);
+
+  // verso na base: com AMS imagem + texto (cheios); sem AMS gravado (imagem XOR texto)
+  const verso2d = espelhar(ams
+    ? uniao([...V.sil, ...V.area])
+    : uniao([...diferenca(V.sil, V.textos), ...diferenca(V.textos, V.sil)]));
+
+  const z1 = eb, z2 = eb + ri, z3 = eb + ri + rt;
+  const recF = [...F.area, ...furo2d];
+  const versoParte = (reg: Path[]) => (ams ? extrudir(diferenca(espelhar(reg), furo2d), 0, dv) : []);
+  return {
+    base: [...extrudir(diferenca(base2d, verso2d), 0, dv), ...extrudir(base2d, dv, z1)],
+    imagem: F.sil.length && !F.multi ? extrudir(diferenca(F.sil, recF), z1, z2) : [],
+    cores: F.multi ? F.cores.map((c) => ({ tri: extrudir(diferenca(c.regiao, recF), z1, z2), hex: c.hex })) : [],
+    texto_1: extrudir(diferenca(F.linhas[0].reg, furo2d), z1, z3),
+    texto_2: extrudir(diferenca(F.linhas[1].reg, furo2d), z1, z3),
+    contorno: extrudir(diferenca(F.contorno, furo2d), z1, z3),
+    verso_imagem: V.sil.length && !V.multi ? versoParte(diferenca(V.sil, V.area)) : [],
+    verso_cores: V.multi ? V.cores.map((c) => ({ tri: versoParte(diferenca(c.regiao, V.area)), hex: c.hex })) : [],
+    verso_texto_1: versoParte(V.linhas[0].reg),
+    verso_texto_2: versoParte(V.linhas[1].reg),
+    verso_contorno: versoParte(V.contorno),
   };
 }
