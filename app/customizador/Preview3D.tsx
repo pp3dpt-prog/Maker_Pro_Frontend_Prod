@@ -27,7 +27,7 @@ import { construirNatalDeco, isNatalDeco, modeloNatalDeco } from '@/lib/natalDec
 import { construirPortaChaves, construirEnchimentosPC, isPortaChavesSuporte, ZONAS_PC, usaTexto, imagemZona as imagemZonaPC, larguraImagemZona as larguraImagemZonaPC, numCoresZona } from '@/lib/portaChavesSuporte';
 import { construirMarcadorExtra, construirMarcadorFoto, modeloMarcadorExtra, temNomesMarcadorExtra, FONTE_OMISSAO, COR_OMISSAO, PALETA_CORES_IMAGEM, imagemCorpoFoto, larguraImagemFoto, numCoresCorpoFoto } from '@/lib/marcadoresCopoExtra';
 import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, numCoresEnfeite } from '@/lib/marcadoresCopo';
-import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, imagemPCIT, larguraImagemPCIT, numCoresPCIT, temTextoPCIT, temTextoCamisola } from '@/lib/portaChavesExtra';
+import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
 
@@ -824,6 +824,69 @@ function PortaChavesImagemTextoPreview({ params }: { params: Record<string, any>
   const cores: Record<string, string> = {
     base: corDe(params.cor_base, '#111111'), imagem: corDe(params.cor_imagem, '#FFFFFF'),
     texto_1: corDe(params.cor_texto_1, '#FFFFFF'), texto_2: corDe(params.cor_texto_2, '#FACC15'), contorno: corDe(params.cor_contorno, '#111111'),
+  };
+  useEffect(() => {
+    grupo.traverse((o) => { const m = o as THREE.Mesh; const c = corParte(params, m, cores); if (c) (m.material as THREE.MeshStandardMaterial).color.set(c); });
+  }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
+// ── Porta-chaves com imagem e texto — frente e verso (porta_chaves = "frente_verso") — ver lib/portaChavesExtra.ts ──
+// Cada face com a sua imagem (vetorizador /api/vetorizar) e os seus textos e cores. O verso fica
+// virado para a mesa (embutido à face, espelhado): o botão "Virar" roda a peça 180° no eixo vertical
+// do desenho (como quem vira o porta-chaves na mão) para se ver o verso por cima.
+function imagemDoVetor(vet: any, larg: number, nc: number): ImagemPCIT {
+  if (!vet) return null;
+  if (nc > 1) { const r = regioesCores(vet, larg); return { uniao: r.uniao, cores: r.cores }; }
+  return { uniao: logoParaRegiao(vet, larg), cores: [] };
+}
+function PortaChavesFrenteVersoPreview({ params, virado }: { params: Record<string, any>; virado: boolean }) {
+  const comTexto = temTextoFV(params);
+  const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Luckiest Guy')] ?? ETIQUETA_FONT_MAP['Luckiest Guy'];
+  const [font, setFont] = useState<Font | null>(null);
+  useEffect(() => {
+    if (!comTexto) return;
+    let cancelado = false;
+    carregarFont(fontPath).then((f) => { if (!cancelado) setFont(f); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [fontPath, comTexto]);
+  const ncF = numCoresPCIT(params), ncV = numCoresVersoFV(params);
+  const chaves = [chaveVetor(imagemPCIT(params), ncF), chaveVetor(imagemVersoFV(params), ncV)];
+  const vetores = useVetores(chaves);
+  const fontPronta = comTexto ? font : null;
+  const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!fontPronta, fontPath, chaves.map((k) => !!vetores[k])]);
+  const grupo = useMemo(() => {
+    const larg = larguraImagemPCIT(params);
+    const pecas = construirFrenteVerso(params, fontPronta, imagemDoVetor(vetores[chaves[0]], larg, ncF), imagemDoVetor(vetores[chaves[1]], larg, ncV));
+    const g = new THREE.Group();
+    const add = (tri: number[], cor: string, parte: string, extra: Record<string, any> = {}) => {
+      const m = malhaDeTriangulos(tri, cor); if (m) { Object.assign(m.userData, { parte, ...extra }); g.add(m); }
+    };
+    add(pecas.base, '#111111', 'base'); add(pecas.imagem, '#FFFFFF', 'imagem');
+    pecas.cores.forEach((c, i) => add(c.tri, c.hex || PALETA_CORES_IMAGEM[i % PALETA_CORES_IMAGEM.length], `img_c${i + 1}`, { corParam: `cor_img_${i + 1}`, hex: c.hex }));
+    add(pecas.texto_1, '#FFFFFF', 'texto_1'); add(pecas.texto_2, '#FACC15', 'texto_2'); add(pecas.contorno, '#111111', 'contorno');
+    add(pecas.verso_imagem, '#FFFFFF', 'verso_imagem');
+    pecas.verso_cores.forEach((c, i) => add(c.tri, c.hex || PALETA_CORES_IMAGEM[i % PALETA_CORES_IMAGEM.length], `verso_c${i + 1}`, { corParam: `cor_verso_${i + 1}`, hex: c.hex }));
+    add(pecas.verso_texto_1, '#FFFFFF', 'verso_texto_1'); add(pecas.verso_texto_2, '#FACC15', 'verso_texto_2'); add(pecas.verso_contorno, '#111111', 'verso_contorno');
+    const fora = new THREE.Group();
+    fora.add(g);
+    fora.rotation.x = -Math.PI / 2;
+    return fora;
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // virar: 180° em torno do eixo vertical do desenho (y), subindo a espessura para ficar em cima da grelha
+  const espessura = (Number(params.espessura_base) || 2.4) + (Number(params.relevo_imagem) || 0.8) + (Number(params.relevo_texto) || 0.6);
+  useEffect(() => {
+    const g = grupo.children[0];
+    if (!g) return;
+    g.rotation.y = virado ? Math.PI : 0;
+    g.position.z = virado ? espessura : 0;
+  }, [grupo, virado, espessura]);
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  const cores: Record<string, string> = {
+    base: corDe(params.cor_base, '#111111'), imagem: corDe(params.cor_imagem, '#FFFFFF'),
+    texto_1: corDe(params.cor_texto_1, '#FFFFFF'), texto_2: corDe(params.cor_texto_2, '#FACC15'), contorno: corDe(params.cor_contorno, '#111111'),
+    verso_imagem: corDe(params.cor_verso_imagem, '#FFFFFF'), verso_texto_1: corDe(params.cor_verso_texto_1, '#FFFFFF'),
+    verso_texto_2: corDe(params.cor_verso_texto_2, '#FACC15'), verso_contorno: corDe(params.cor_verso_contorno, '#111111'),
   };
   useEffect(() => {
     grupo.traverse((o) => { const m = o as THREE.Mesh; const c = corParte(params, m, cores); if (c) (m.material as THREE.MeshStandardMaterial).color.set(c); });
@@ -1860,6 +1923,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const isIluminaria = !isPetTag && geradorIluminaria(params) !== null;
   const [luzAcesa, setLuzAcesa] = useState(true);
   const [dobra, setDobra] = useState(0.7);   // caixa dobrável: 0 = plana, 1 = fechada
+  const [virado, setVirado] = useState(false);   // porta-chaves frente e verso: mostrar o verso por cima
   const [abrir, setAbrir] = useState(0);     // porta-chaves suporte: 0 = fechado, 1 = aberto (aba no batente)
   const [cheiro, setCheiro] = useState(1);   // ambientador com tampa regulável: 1 = máximo, 0 = fechado
   const isNameKey   = !isPetTag && typeof params.Text === 'string' && typeof params.Font_name === 'string';
@@ -1956,7 +2020,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           ) : isPortaChavesModelo ? (
             <PortaChavesSuportePreview params={params} abrir={abrir} />
           ) : isPortaChavesExtra ? (
-            modeloPCExtra === 'camisola' ? <PortaChavesCamisolaPreview params={params} /> : <PortaChavesImagemTextoPreview params={params} />
+            modeloPCExtra === 'camisola' ? <PortaChavesCamisolaPreview params={params} /> :
+            modeloPCExtra === 'frente_verso' ? <PortaChavesFrenteVersoPreview params={params} virado={virado} /> : <PortaChavesImagemTextoPreview params={params} />
           ) : isMarcadoresModelo ? (
             modeloMarcadorExtra(params) === 'foto' ? <MarcadorFotoPreview params={params} /> :
             modeloMarcadorExtra(params) ? <MarcadoresExtraPreview params={params} /> : <MarcadoresCopoPreview params={params} />
@@ -2014,6 +2079,12 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           />
         </Suspense>
       </Canvas>
+      {modeloPCExtra === 'frente_verso' && (
+        <button type="button" onClick={() => setVirado((v) => !v)}
+          style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 64, padding: '8px 16px', background: 'rgba(15,23,42,0.85)', color: '#e2e8f0', fontSize: 13, fontWeight: 700, borderRadius: 10, border: '1px solid rgba(148,163,184,0.35)', cursor: 'pointer' }}>
+          🔄 {virado ? 'Ver a frente' : 'Ver o verso'}
+        </button>
+      )}
       {isPortaChavesModelo && (
         <div style={{ position: 'absolute', left: 12, right: 12, bottom: 64, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: 'rgba(15,23,42,0.8)', borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
           <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>📱 Abrir</span>
