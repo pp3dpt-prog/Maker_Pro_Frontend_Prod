@@ -276,6 +276,22 @@ export default function PageInner() {
         const res = await fetch(`/api/produto?id=${designId}`);
         if (!res.ok) throw new Error('Erro ao carregar design');
         const data: Design = await res.json();
+
+        // Esta página é só para os modelos que o customizador manda para aqui (image_upload sem
+        // generation_schema.logo — ver app/customizador/PageInner.tsx). Os outros (p.ex. os
+        // porta-chaves com imagem e texto, que usam a imagem como logótipo e têm pré-visualização
+        // própria no customizador) voltam para lá — senão, ao escolhê-los em "Outros modelos",
+        // ficavam aqui com a moldura genérica de 20 × 150 mm.
+        const temUpload = Object.values(data.generation_schema?.parameters ?? {})
+          .some((p: any) => p?.ui?.widget === 'image_upload');
+        if (!temUpload || (data.generation_schema as any)?.logo) {
+          const p = new URLSearchParams();
+          p.set('id', data.id);
+          if (familiaParam) p.set('familia', familiaParam);
+          router.replace(`/customizador?${p.toString()}`);
+          return;
+        }
+
         setDesign(data);
         setLikes(data.total_likes ?? 0);
 
