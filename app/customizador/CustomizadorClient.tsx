@@ -17,6 +17,7 @@ import { isArvoreNatal } from '@/lib/arvoresNatal';
 import { isEnfeiteNatal } from '@/lib/enfeitesNatal';
 import { isCaixaDobravel } from '@/lib/caixaDobravel';
 import { isNatalDeco } from '@/lib/natalDeco';
+import { modeloPortaChavesExtra } from '@/lib/portaChavesExtra';
 
 type Props = {
   designId: string;
@@ -88,7 +89,9 @@ export default function CustomizadorClient({
   const isNatalDecoModelo = !outroModelo && !isBaseCoposModelo && !isSuporteModelo && !isNomeFlexModelo && !isDecoModelo && !isArvoreModelo && !isEnfeiteModelo && !isDobravelModelo && isNatalDeco(params);
   // Ambientador para o carro: parâmetro escondido ambientador = "carro" (ver lib/ambientadorCarro.ts)
   const isAmbientadorModelo = !hasPetTagPreview && isAmbientadorCarro(params);
-  const temPreviewVivo = isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
+  // Porta-chaves com imagem e texto / camisola: parâmetro escondido porta_chaves (ver lib/portaChavesExtra.ts)
+  const isPortaChavesExtra = !hasPetTagPreview && !!modeloPortaChavesExtra(params);
+  const temPreviewVivo = isPortaChavesExtra || isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
 
   // Caixa de luz: além da peça do "modo" selecionado (para gerar o STL), o
   // preview permite ver várias peças montadas em conjunto (ex.: corpo + nome,

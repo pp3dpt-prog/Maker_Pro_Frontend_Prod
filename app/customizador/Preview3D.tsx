@@ -27,6 +27,7 @@ import { construirNatalDeco, isNatalDeco, modeloNatalDeco } from '@/lib/natalDec
 import { construirPortaChaves, construirEnchimentosPC, isPortaChavesSuporte, ZONAS_PC, usaTexto, imagemZona as imagemZonaPC, larguraImagemZona as larguraImagemZonaPC, numCoresZona } from '@/lib/portaChavesSuporte';
 import { construirMarcadorExtra, construirMarcadorFoto, modeloMarcadorExtra, temNomesMarcadorExtra, FONTE_OMISSAO, COR_OMISSAO, PALETA_CORES_IMAGEM, imagemCorpoFoto, larguraImagemFoto, numCoresCorpoFoto } from '@/lib/marcadoresCopoExtra';
 import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, numCoresEnfeite } from '@/lib/marcadoresCopo';
+import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, imagemPCIT, larguraImagemPCIT, numCoresPCIT, temTextoPCIT, temTextoCamisola } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
 
@@ -776,6 +777,83 @@ function PortaChavesSuportePreview({ params, abrir }: { params: Record<string, a
   useEffect(() => { pivo.rotation.x = -(abertura * Math.PI / 180) * abrir; }, [pivo, abertura, abrir]);
   const cores: Record<string, string> = { corpo: corDe(params.cor_corpo, '#F472B6') };
   for (const z of ZONAS_PC) cores[z] = corDe(params[`cor_${z}`], '#FFFFFF');
+  useEffect(() => {
+    grupo.traverse((o) => { const m = o as THREE.Mesh; const c = corParte(params, m, cores); if (c) (m.material as THREE.MeshStandardMaterial).color.set(c); });
+  }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
+// ── Porta-chaves com imagem e texto por cima (porta_chaves = "imagem_texto") — ver lib/portaChavesExtra.ts ──
+// A imagem vem do vetorizador (/api/vetorizar), como no ficheiro final (lib/logo.js): com "Cores da
+// imagem" vetoriza a cores e, com AMS, cada cor é a sua peça (cor detetada até se escolher outra);
+// sem AMS ou com "Uma cor", a imagem é uma peça só. Texto 1, texto 2 e contorno com as suas cores.
+function PortaChavesImagemTextoPreview({ params }: { params: Record<string, any> }) {
+  const comTexto = temTextoPCIT(params);
+  const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Luckiest Guy')] ?? ETIQUETA_FONT_MAP['Luckiest Guy'];
+  const [font, setFont] = useState<Font | null>(null);
+  useEffect(() => {
+    if (!comTexto) return;
+    let cancelado = false;
+    carregarFont(fontPath).then((f) => { if (!cancelado) setFont(f); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [fontPath, comTexto]);
+  const nc = numCoresPCIT(params);
+  const chaves = [chaveVetor(imagemPCIT(params), nc)];
+  const vetores = useVetores(chaves);
+  const fontPronta = comTexto ? font : null;
+  const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!fontPronta, fontPath, !!vetores[chaves[0]]]);
+  const grupo = useMemo(() => {
+    const vet = vetores[chaves[0]], larg = larguraImagemPCIT(params);
+    let imagem = null;
+    if (vet) {
+      if (nc > 1) { const r = regioesCores(vet, larg); imagem = { uniao: r.uniao, cores: r.cores }; }
+      else imagem = { uniao: logoParaRegiao(vet, larg), cores: [] };
+    }
+    const pecas = construirImagemTexto(params, fontPronta, imagem);
+    const g = new THREE.Group();
+    const add = (tri: number[], cor: string, parte: string, extra: Record<string, any> = {}) => {
+      const m = malhaDeTriangulos(tri, cor); if (m) { Object.assign(m.userData, { parte, ...extra }); g.add(m); }
+    };
+    add(pecas.base, '#111111', 'base'); add(pecas.imagem, '#FFFFFF', 'imagem');
+    pecas.cores.forEach((c, i) => add(c.tri, c.hex || PALETA_CORES_IMAGEM[i % PALETA_CORES_IMAGEM.length], `img_c${i + 1}`, { corParam: `cor_img_${i + 1}`, hex: c.hex }));
+    add(pecas.texto_1, '#FFFFFF', 'texto_1'); add(pecas.texto_2, '#FACC15', 'texto_2'); add(pecas.contorno, '#111111', 'contorno');
+    g.rotation.x = -Math.PI / 2;
+    return g;
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  const cores: Record<string, string> = {
+    base: corDe(params.cor_base, '#111111'), imagem: corDe(params.cor_imagem, '#FFFFFF'),
+    texto_1: corDe(params.cor_texto_1, '#FFFFFF'), texto_2: corDe(params.cor_texto_2, '#FACC15'), contorno: corDe(params.cor_contorno, '#111111'),
+  };
+  useEffect(() => {
+    grupo.traverse((o) => { const m = o as THREE.Mesh; const c = corParte(params, m, cores); if (c) (m.material as THREE.MeshStandardMaterial).color.set(c); });
+  }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
+// ── Porta-chaves camisola de futebol às listras (porta_chaves = "camisola") — ver lib/portaChavesExtra.ts ──
+function PortaChavesCamisolaPreview({ params }: { params: Record<string, any> }) {
+  const comTexto = temTextoCamisola(params);
+  const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Anton')] ?? ETIQUETA_FONT_MAP['Anton'];
+  const [font, setFont] = useState<Font | null>(null);
+  useEffect(() => {
+    if (!comTexto) return;
+    let cancelado = false;
+    carregarFont(fontPath).then((f) => { if (!cancelado) setFont(f); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [fontPath, comTexto]);
+  const fontPronta = comTexto ? font : null;
+  const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!fontPronta, fontPath]);
+  const grupo = useMemo(() => {
+    const pecas = construirCamisola(params, fontPronta);
+    const g = new THREE.Group();
+    const add = (tri: number[], cor: string, parte: string) => { const m = malhaDeTriangulos(tri, cor); if (m) { m.userData.parte = parte; g.add(m); } };
+    add(pecas.cor_1, '#1E3A8A', 'cor_1'); add(pecas.cor_2, '#FFFFFF', 'cor_2'); add(pecas.texto, '#FACC15', 'texto');
+    g.rotation.x = -Math.PI / 2;
+    return g;
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  const cores: Record<string, string> = { cor_1: corDe(params.cor_1, '#1E3A8A'), cor_2: corDe(params.cor_2, '#FFFFFF'), texto: corDe(params.cor_texto, '#FACC15') };
   useEffect(() => {
     grupo.traverse((o) => { const m = o as THREE.Mesh; const c = corParte(params, m, cores); if (c) (m.material as THREE.MeshStandardMaterial).color.set(c); });
   }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1816,10 +1894,13 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
     && (isSuporteTelemovel(params) || !!modeloSuporteExtra(params) || isSuporteEncaixe(params));
   // Porta-chaves suporte de telemóvel e marcadores de copo: parâmetros escondidos porta_chaves / marcador
   const isPortaChavesModelo = isPortaChavesSuporte(params);
-  const isMarcadoresModelo = !isPortaChavesModelo && (isMarcadoresCopo(params) || !!modeloMarcadorExtra(params));
+  // Porta-chaves com imagem e texto / camisola: porta_chaves = "imagem_texto" / "camisola" (lib/portaChavesExtra.ts)
+  const modeloPCExtra = isPortaChavesModelo ? null : modeloPortaChavesExtra(params);
+  const isPortaChavesExtra = !!modeloPCExtra;
+  const isMarcadoresModelo = !isPortaChavesModelo && !isPortaChavesExtra && (isMarcadoresCopo(params) || !!modeloMarcadorExtra(params));
   // Ambientador para o carro: parâmetro escondido ambientador = "carro" (lib/ambientadorCarro.ts)
   const isAmbientadorModelo = !isPetTag && isAmbientadorCarro(params);
-  const outroModelo = isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isMarcadoresModelo;
+  const outroModelo = isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
   const isBaseCoposModelo = !outroModelo && isBaseCopos(params);
   const isSuporteModelo   = !outroModelo && !isBaseCoposModelo && isSuporteBases(params);
   const isNomeFlexModelo  = !outroModelo && !isBaseCoposModelo && !isSuporteModelo && isNomeFlexivel(params);
@@ -1841,7 +1922,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <Canvas
         camera={{
-          position: isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
+          position: isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
           fov: 45,
           near: 0.1,
           far: 2500,
@@ -1874,6 +1955,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             <AmbientadorPreview params={params} abrir={abrir} cheiro={cheiro} />
           ) : isPortaChavesModelo ? (
             <PortaChavesSuportePreview params={params} abrir={abrir} />
+          ) : isPortaChavesExtra ? (
+            modeloPCExtra === 'camisola' ? <PortaChavesCamisolaPreview params={params} /> : <PortaChavesImagemTextoPreview params={params} />
           ) : isMarcadoresModelo ? (
             modeloMarcadorExtra(params) === 'foto' ? <MarcadorFotoPreview params={params} /> :
             modeloMarcadorExtra(params) ? <MarcadoresExtraPreview params={params} /> : <MarcadoresCopoPreview params={params} />
@@ -1925,8 +2008,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             makeDefault
             enablePan={false}
             target={isIluminaria ? [0, 80, 0] : isTelemovelModelo ? [0, 60, 0] : (isDecoModelo || isNatalDecoModelo) ? [0, 50, 0] : isArvoreModelo ? [0, 70, 0] : undefined}
-            minDistance={isAmbientadorModelo ? 40 : isPortaChavesModelo ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
-            maxDistance={isAmbientadorModelo ? 300 : isPortaChavesModelo ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
+            minDistance={isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
+            maxDistance={isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
             maxPolarAngle={isEsquadro ? Math.PI : Math.PI / 2.1}
           />
         </Suspense>
