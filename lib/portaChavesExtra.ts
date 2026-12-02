@@ -88,6 +88,15 @@ function textoCentro(font: Font, txt: string, size: number): Path[] {
   return ClipperLib.Clipper.SimplifyPolygons(paths, ClipperLib.PolyFillType.pftNonZero);
 }
 
+// Imagem / texto "Em relevo" ou "À face" (embutidos na base) — como ZI0 / ZI1 / ZT1 nos .scad
+function alturas(p: Record<string, any>, eb: number, ri: number, rt: number) {
+  const imgRel = str(p.relevo_imagem_modo, 'Em relevo') !== 'À face';
+  const txtRel = str(p.relevo_texto_modo, 'Em relevo') !== 'À face';
+  const ci = Math.min(lim(num(p.profundidade_embutido, 0.6), 0.2, 1.6), eb - 0.8);
+  const zi0 = imgRel ? eb : eb - ci, zi1 = imgRel ? eb + ri : eb;
+  return { imgRel, ci, zi0, zi1, zt1: txtRel ? zi1 + rt : zi1 };
+}
+
 // ══ Imagem com texto por cima (porta_chaves_imagem_texto.scad) ══
 export const imagemPCIT = (p: Record<string, any>) => (typeof p.imagem === 'string' && p.imagem.startsWith('uploads/') ? p.imagem : '');
 export const larguraImagemPCIT = (p: Record<string, any>) => lim(num(p.largura_imagem, 40), 15, 80);
@@ -149,15 +158,15 @@ export function construirImagemTexto(p: Record<string, any>, font: Font | null, 
   const furo2d = argola ? [circulo(cx, yFuro, furo / 2, 40)] : [];
   const base2d = diferenca(uniao([...formas, ...aba]), furo2d);
 
-  const z1 = eb, z2 = eb + ri, z3 = eb + ri + rt;
+  const z1 = eb, { imgRel, zi0, zi1, zt1 } = alturas(p, eb, ri, rt);
   const recorte = [...area, ...furo2d];
   return {
-    base: extrudir(base2d, 0, z1),
-    imagem: tem && !multi ? extrudir(diferenca(sil, recorte), z1, z2) : [],
-    cores: multi ? img!.cores.map((c) => ({ tri: extrudir(diferenca(c.regiao, recorte), z1, z2), hex: c.hex })) : [],
-    texto_1: extrudir(diferenca(linhas[0].reg, furo2d), z1, z3),
-    texto_2: extrudir(diferenca(linhas[1].reg, furo2d), z1, z3),
-    contorno: extrudir(diferenca(contorno2d, furo2d), z1, z3),
+    base: imgRel ? extrudir(base2d, 0, z1) : [...extrudir(base2d, 0, zi0), ...extrudir(diferenca(base2d, conteudo), zi0, z1)],
+    imagem: tem && !multi ? extrudir(diferenca(sil, recorte), zi0, zi1) : [],
+    cores: multi ? img!.cores.map((c) => ({ tri: extrudir(diferenca(c.regiao, recorte), zi0, zi1), hex: c.hex })) : [],
+    texto_1: extrudir(diferenca(linhas[0].reg, furo2d), zi0, zt1),
+    texto_2: extrudir(diferenca(linhas[1].reg, furo2d), zi0, zt1),
+    contorno: extrudir(diferenca(contorno2d, furo2d), zi0, zt1),
   };
 }
 
@@ -255,7 +264,8 @@ const espelhar = (reg: Path[]) => transformar(reg, (x, y) => [-x, y]);
 
 export function construirFrenteVerso(p: Record<string, any>, font: Font | null, imgF: ImagemPCIT, imgV: ImagemPCIT): PecasFV {
   const eb = lim(num(p.espessura_base, 2.4), 1.6, 5), ri = lim(num(p.relevo_imagem, 0.8), 0.4, 3), rt = lim(num(p.relevo_texto, 0.6), 0.2, 3);
-  const dv = Math.min(lim(num(p.profundidade_verso, 0.6), 0.2, 1.6), eb - 0.8);
+  const { imgRel, ci, zi0, zi1, zt1 } = alturas(p, eb, ri, rt);
+  const dv = Math.min(lim(num(p.profundidade_verso, 0.6), 0.2, 1.6), eb - 0.8 - (imgRel ? 0 : ci));
   const marg = lim(num(p.margem, 2.5), 0.8, 8), furo = lim(num(p.furo_d, 4.5), 3, 8);
   const forma = str(p.forma, 'Contorno da imagem'), argola = str(p.argola, 'Em cima') === 'Em cima';
   const ams = str(p.impressao, AMS) === AMS;
@@ -280,16 +290,18 @@ export function construirFrenteVerso(p: Record<string, any>, font: Font | null, 
     ? uniao([...V.sil, ...V.area])
     : uniao([...diferenca(V.sil, V.textos), ...diferenca(V.textos, V.sil)]));
 
-  const z1 = eb, z2 = eb + ri, z3 = eb + ri + rt;
+  const z1 = eb;
   const recF = [...F.area, ...furo2d];
   const versoParte = (reg: Path[]) => (ams ? extrudir(diferenca(espelhar(reg), furo2d), 0, dv) : []);
   return {
-    base: [...extrudir(diferenca(base2d, verso2d), 0, dv), ...extrudir(base2d, dv, z1)],
-    imagem: F.sil.length && !F.multi ? extrudir(diferenca(F.sil, recF), z1, z2) : [],
-    cores: F.multi ? F.cores.map((c) => ({ tri: extrudir(diferenca(c.regiao, recF), z1, z2), hex: c.hex })) : [],
-    texto_1: extrudir(diferenca(F.linhas[0].reg, furo2d), z1, z3),
-    texto_2: extrudir(diferenca(F.linhas[1].reg, furo2d), z1, z3),
-    contorno: extrudir(diferenca(F.contorno, furo2d), z1, z3),
+    base: [...extrudir(diferenca(base2d, verso2d), 0, dv),
+      ...(imgRel ? extrudir(base2d, dv, z1)
+        : [...extrudir(base2d, dv, zi0), ...extrudir(diferenca(base2d, uniao([...F.sil, ...F.area])), zi0, z1)])],
+    imagem: F.sil.length && !F.multi ? extrudir(diferenca(F.sil, recF), zi0, zi1) : [],
+    cores: F.multi ? F.cores.map((c) => ({ tri: extrudir(diferenca(c.regiao, recF), zi0, zi1), hex: c.hex })) : [],
+    texto_1: extrudir(diferenca(F.linhas[0].reg, furo2d), zi0, zt1),
+    texto_2: extrudir(diferenca(F.linhas[1].reg, furo2d), zi0, zt1),
+    contorno: extrudir(diferenca(F.contorno, furo2d), zi0, zt1),
     verso_imagem: V.sil.length && !V.multi ? versoParte(diferenca(V.sil, V.area)) : [],
     verso_cores: V.multi ? V.cores.map((c) => ({ tri: versoParte(diferenca(c.regiao, V.area)), hex: c.hex })) : [],
     verso_texto_1: versoParte(V.linhas[0].reg),
