@@ -547,14 +547,16 @@ function SuporteBasesPreview({ params }: { params: Record<string, any> }) {
 // da moldura do ecrã, lábio à frente (+x), abas e parafusos atrás, rampa a descer até ao gancho.
 // O personalizado (suporte = "telemovel_personalizado") junta o texto/imagem à face na rampa e/ou
 // no lábio, com as cores das partes do 3MF; as imagens vêm do vetorizador (/api/vetorizar).
-async function vetorizarImagem(caminho: string, numCores = 1): Promise<any> {
+type OpcoesFundo = { remover_fundo: number; tolerancia: number; suavizar: number };
+const FUNDO_OMISSAO: OpcoesFundo = { remover_fundo: 1, tolerancia: 40, suavizar: 0 };
+async function vetorizarImagem(caminho: string, numCores = 1, fundo: OpcoesFundo = FUNDO_OMISSAO): Promise<any> {
   const r = await fetch('/api/auth/refresh', { method: 'POST' });
   const { access_token } = r.ok ? await r.json() : {};
   if (!access_token) return null;
   const res = await fetch('/api/vetorizar', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access_token}` },
-    body: JSON.stringify({ image_path: caminho, num_cores: numCores, remover_fundo: 1, tolerancia: 40, buracos_fundo: 1 }),
+    body: JSON.stringify({ image_path: caminho, num_cores: numCores, ...fundo, buracos_fundo: 1 }),
   });
   const json = await res.json().catch(() => ({}));
   return res.ok ? json.vetor : null;
@@ -562,15 +564,29 @@ async function vetorizarImagem(caminho: string, numCores = 1): Promise<any> {
 // Imagem a cores (cores_imagem_<zona> = "Cores da imagem"): chave do vetor = caminho|nº de cores;
 // cada cor é uma malha à parte (parte "<zona>_c<i>") com a cor escolhida (cor_<zona>_<i>) ou a
 // detetada na imagem (userData.hex) — as mesmas regiões do ficheiro final (lib/imagemCores.js).
-const chaveVetor = (caminho: string, n: number) => (caminho ? `${caminho}|${Math.max(1, n)}` : '');
+// Opções de fundo/limpeza (porta-chaves de imagem e texto): as mesmas de lib/logo.js no servidor
+// (remover_fundo_param / tolerancia_param / suavizar_param), para a pré-visualização bater certo.
+const chaveVetor = (caminho: string, n: number, f: OpcoesFundo = FUNDO_OMISSAO) =>
+  (caminho ? `${caminho}|${Math.max(1, n)}${f === FUNDO_OMISSAO ? '' : `|${f.remover_fundo}|${f.tolerancia}|${f.suavizar}`}` : '');
+const fundoDeParams = (p: Record<string, any>): OpcoesFundo => ({
+  remover_fundo: /^n/i.test(String(p.remover_fundo ?? 'Sim')) ? 0 : 1,
+  tolerancia: Math.max(5, Math.min(150, Number(p.tolerancia_fundo) || 40)),
+  suavizar: Math.max(0, Math.min(3, Math.round(Number(p.limpar_manchas) || 0))),
+});
 function useVetores(chaves: string[]) {
   const [vetores, setVetores] = useState<Record<string, any>>({});
   useEffect(() => {
     for (const k of chaves) {
       if (!k || vetores[k] !== undefined) continue;
       setVetores((v) => ({ ...v, [k]: null }));
-      const [c, n] = [k.slice(0, k.lastIndexOf('|')), Number(k.slice(k.lastIndexOf('|') + 1))];
-      vetorizarImagem(c, n).then((vet) => { if (vet) setVetores((v) => ({ ...v, [k]: vet })); }).catch(() => {});
+      // chave: caminho|nº de cores[|remover|tolerância|suavizar]
+      const partes = k.split('|');
+      const fundo = partes.length >= 5
+        ? { remover_fundo: Number(partes[partes.length - 3]), tolerancia: Number(partes[partes.length - 2]), suavizar: Number(partes[partes.length - 1]) }
+        : FUNDO_OMISSAO;
+      const n = Number(partes[partes.length >= 5 ? partes.length - 4 : partes.length - 1]);
+      const c = partes.slice(0, partes.length >= 5 ? partes.length - 4 : partes.length - 1).join('|');
+      vetorizarImagem(c, n, fundo).then((vet) => { if (vet) setVetores((v) => ({ ...v, [k]: vet })); }).catch(() => {});
     }
   }, [chaves.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   return vetores;
@@ -798,7 +814,7 @@ function PortaChavesImagemTextoPreview({ params }: { params: Record<string, any>
     return () => { cancelado = true; };
   }, [fontPath, comTexto]);
   const nc = numCoresPCIT(params);
-  const chaves = [chaveVetor(imagemPCIT(params), nc)];
+  const chaves = [chaveVetor(imagemPCIT(params), nc, fundoDeParams(params))];
   const vetores = useVetores(chaves);
   const fontPronta = comTexto ? font : null;
   const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!fontPronta, fontPath, !!vetores[chaves[0]]]);
@@ -851,7 +867,8 @@ function PortaChavesFrenteVersoPreview({ params, virado }: { params: Record<stri
     return () => { cancelado = true; };
   }, [fontPath, comTexto]);
   const ncF = numCoresPCIT(params), ncV = numCoresVersoFV(params);
-  const chaves = [chaveVetor(imagemPCIT(params), ncF), chaveVetor(imagemVersoFV(params), ncV)];
+  const fundo = fundoDeParams(params);
+  const chaves = [chaveVetor(imagemPCIT(params), ncF, fundo), chaveVetor(imagemVersoFV(params), ncV, fundo)];
   const vetores = useVetores(chaves);
   const fontPronta = comTexto ? font : null;
   const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!fontPronta, fontPath, chaves.map((k) => !!vetores[k])]);
