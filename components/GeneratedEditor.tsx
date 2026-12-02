@@ -11,6 +11,18 @@ type Props = {
   onFileUpload?: (paramName: string, file: File) => Promise<string>;
 };
 
+/** Converte uma imagem que o browser sabe ler (WebP, AVIF, GIF, BMP…) para PNG, com transparência. */
+async function converterParaPng(file: File): Promise<File> {
+  const bmp = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = bmp.width; canvas.height = bmp.height;
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('conversão falhou');
+  return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.png', { type: 'image/png' });
+}
+
 export default function GeneratedEditor({ schema, values, onChange, onFileUpload }: Props) {
   const [uploadStates, setUploadStates] = useState<Record<string, 'idle' | 'uploading' | 'error'>>({});
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
@@ -356,14 +368,22 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
               return;
             }
 
+            // O servidor (Jimp) só lê PNG, JPG e SVG: WebP, AVIF, GIF, BMP… são convertidos aqui para
+            // PNG (mantém a transparência). Antes um WebP era carregado mas o vetorizador falhava
+            // ("Unsupported MIME type: image/webp") e a imagem não aparecia na pré-visualização.
+            let ficheiro = file;
+            if (!/^image\/(png|jpeg|jpg|svg\+xml)$/i.test(file.type) && file.type.startsWith('image/')) {
+              try { ficheiro = await converterParaPng(file); } catch { /* fica o original */ }
+            }
+
             // Mostrar preview local imediatamente
-            const objectUrl = URL.createObjectURL(file);
+            const objectUrl = URL.createObjectURL(ficheiro);
             setPreviewUrls((prev) => ({ ...prev, [name]: objectUrl }));
             setUploadStates((prev) => ({ ...prev, [name]: 'uploading' }));
 
             try {
               if (!onFileUpload) throw new Error('Upload não configurado');
-              const storagePath = await onFileUpload(name, file);
+              const storagePath = await onFileUpload(name, ficheiro);
               onChange({ ...values, [name]: storagePath });
               setUploadStates((prev) => ({ ...prev, [name]: 'idle' }));
             } catch (err) {
