@@ -891,7 +891,9 @@ function PortaChavesFrenteVersoPreview({ params, virado }: { params: Record<stri
     return fora;
   }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // virar: 180° em torno do eixo vertical do desenho (y), subindo a espessura para ficar em cima da grelha
-  const espessura = (Number(params.espessura_base) || 2.4) + (Number(params.relevo_imagem) || 0.8) + (Number(params.relevo_texto) || 0.6);
+  // altura total da peça (a frente pode estar à face: então não sobe acima da base)
+  const imgRelevo = params.relevo_imagem_modo !== 'À face', txtRelevo = params.relevo_texto_modo !== 'À face';
+  const espessura = (Number(params.espessura_base) || 2.4) + (imgRelevo ? Number(params.relevo_imagem) || 0.8 : 0) + (txtRelevo ? Number(params.relevo_texto) || 0.6 : 0);
   useEffect(() => {
     const g = grupo.children[0];
     if (!g) return;
