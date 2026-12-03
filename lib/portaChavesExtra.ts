@@ -114,8 +114,9 @@ export type PecasPCIT = {
 
 export function construirImagemTexto(p: Record<string, any>, font: Font | null, img: ImagemPCIT): PecasPCIT {
   const eb = lim(num(p.espessura_base, 2), 1.2, 5), ri = lim(num(p.relevo_imagem, 0.8), 0.4, 3), rt = lim(num(p.relevo_texto, 0.6), 0.2, 3);
-  const marg = lim(num(p.margem, 2.5), 0.8, 8), furo = lim(num(p.furo_d, 4.5), 3, 8);
   const forma = str(p.forma, 'Contorno da imagem'), argola = str(p.argola, 'Em cima') === 'Em cima';
+  const semCont = forma === 'Sem contorno (só a imagem)';   // base = a própria silhueta, sem margem
+  const marg = semCont ? 0 : lim(num(p.margem, 2.5), 0.8, 8), furo = lim(num(p.furo_d, 4.5), 3, 8);
   const cont = str(p.contorno_texto, 'Sem contorno') === 'Com contorno', lc = lim(num(p.largura_contorno, 0.8), 0.4, 2);
   const ams = str(p.impressao, AMS) === AMS;
   const multi = ams && str(p.cores_imagem, 'Cores da imagem') === 'Cores da imagem' && !!img?.cores?.length;
@@ -149,13 +150,22 @@ export function construirImagemTexto(p: Record<string, any>, font: Font | null, 
   const w = xmax - xmin + 2 * marg, h = topo - fundo, ym = (topo + fundo) / 2;
 
   const conteudo = uniao([...sil, ...area]);
-  const formas: Path[] = offset(offset(conteudo, marg + 1.5), -1.5);
-  if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
+  const formas: Path[] = semCont ? conteudo : offset(offset(conteudo, marg + 1.5), -1.5);
+  if (semCont) { /* só a silhueta */ }
+  else if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
   else if (forma === 'Círculo') formas.push(circulo(cx, ym, Math.max(w, h, 0.9 * Math.hypot(w, h)) / 2, 96));
 
-  const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + 0.8;
-  const aba = argola ? [hull(circ(cx, yFuro, rAba), [[cx - rAba, topo - marg - 1], [cx + rAba, topo - marg - 1]])] : [];
-  const furo2d = argola ? [circulo(cx, yFuro, furo / 2, 40)] : [];
+  // sem contorno, a argola vai por cima do ponto mais alto da imagem (se o texto não for mais alto) — como no .scad
+  const topoTxt = Math.max(...linhas.map((l) => (l.ativo ? l.ty + l.size * 0.75 + (cont ? lc : 0) : -1e6)));
+  let xF = cx;
+  if (semCont && tem && ymax >= topoTxt) {
+    const xs = sil.flat().filter((q) => q.Y / ESC >= ymax - 0.05).map((q) => q.X / ESC);
+    if (xs.length) xF = (Math.min(...xs) + Math.max(...xs)) / 2;
+  }
+  const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + (semCont ? 0.3 : 0.8);
+  const ab = semCont ? 1.2 : rAba, yAb = topo - marg - (semCont ? 2 : 1);
+  const aba = argola ? [hull(circ(xF, yFuro, rAba), [[xF - ab, yAb], [xF + ab, yAb]])] : [];
+  const furo2d = argola ? [circulo(xF, yFuro, furo / 2, 40)] : [];
   const base2d = diferenca(uniao([...formas, ...aba]), furo2d);
 
   const z1 = eb, { imgRel, zi0, zi1, zt1 } = alturas(p, eb, ri, rt);

@@ -571,7 +571,7 @@ async function vetorizarImagem(caminho: string, numCores = 1, fundo: OpcoesFundo
 const chaveVetor = (caminho: string, n: number, f: OpcoesFundo = FUNDO_OMISSAO) =>
   (caminho ? `${caminho}|${Math.max(1, n)}${f === FUNDO_OMISSAO ? '' : `|${f.remover_fundo}|${f.tolerancia}|${f.suavizar}`}` : '');
 const fundoDeParams = (p: Record<string, any>): OpcoesFundo => ({
-  remover_fundo: /^n/i.test(String(p.remover_fundo ?? 'Sim')) ? 0 : 1,
+  remover_fundo: /^n/i.test(String(p.remover_fundo ?? 'Sim')) ? 0 : /todo/i.test(String(p.remover_fundo)) ? 2 : 1,
   tolerancia: Math.max(5, Math.min(150, Number(p.tolerancia_fundo) || 40)),
   suavizar: Math.max(0, Math.min(3, Math.round(Number(p.limpar_manchas) || 0))),
 });
