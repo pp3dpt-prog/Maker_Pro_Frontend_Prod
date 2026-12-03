@@ -67,6 +67,7 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
   const [e, setE] = useState<EntradaCalc>(ENTRADA_INICIAL);
   const [nomePeca, setNomePeca] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);   // "Estimar vários ficheiros" só para o admin
   const [perfis, setPerfis] = useState<Perfil[]>([]);
   const [selImp, setSelImp] = useState('');
   const [selGeral, setSelGeral] = useState('');
@@ -103,6 +104,8 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
       if (!user) return;
       setUserId(user.id);
       carregar(user.id);
+      supabase.from('prod_perfis').select('role').eq('id', user.id).maybeSingle()
+        .then(({ data }) => setIsAdmin(data?.role === 'admin'));
     });
   }, [carregar]);
 
@@ -214,7 +217,7 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
       {msg && <div role="status" style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#1e293b', color: '#f1f5f9', padding: '10px 18px', borderRadius: 10, fontSize: 14, zIndex: 50 }}>{msg}</div>}
       <div className="pp3d-calc-grid" style={st.grid}>
         <div>
-          <EstimativaLote base={e} onUsar={usarEstimativa} card={st.card} btn={st.btn} ghost={st.ghost} h2={st.h2} sub={st.sub} />
+          {isAdmin && <EstimativaLote base={e} onUsar={usarEstimativa} card={st.card} btn={st.btn} ghost={st.ghost} h2={st.h2} sub={st.sub} />}
           <Seccao titulo="Peça" sub="Valores do fatiador para a placa inteira.">
             <div style={st.fields}>
               <label style={st.label}><span>Nome da peça</span><input style={st.input} value={nomePeca} onChange={ev => setNomePeca(ev.target.value)} placeholder="Ex.: porta-chaves" /></label>
@@ -270,7 +273,7 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
               <Campo label="Taxa de falhas (%)" value={e.taxaFalhas} onChange={v => set('taxaFalhas', v)} />
             </div>
             <h2 style={{ ...st.h2, marginTop: 20 }}>Estimativa sem slicer</h2>
-            <p style={st.sub}>Usado nas estimativas dos modelos do pp3d e dos ficheiros largados acima. Para calibrar: fatia uma peça no slicer e divide o valor do slicer pelo estimado.</p>
+            <p style={st.sub}>Usado nas estimativas dos modelos do pp3d{isAdmin ? ' e dos ficheiros largados acima' : ''}. Para calibrar: fatia uma peça no slicer e divide o valor do slicer pelo estimado.</p>
             <div style={st.fields}>
               <Campo label="Altura de camada (mm)" value={e.alturaCamada ?? 0.2} onChange={v => set('alturaCamada', v)} />
               <Campo label="Enchimento (%)" value={e.enchimentoPct ?? 15} onChange={v => set('enchimentoPct', v)} />
