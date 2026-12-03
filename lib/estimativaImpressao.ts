@@ -3,7 +3,7 @@
 //
 // Modelo (aproximado — costuma ficar a 15–25 % do slicer; os fatores de calibração do perfil da
 // impressora corrigem o resto):
-//   casca     = min(volume, área × espessura da casca)          (paredes / topo / fundo)
+//   casca     = min(volume, área horizontal × topo/fundo + área vertical × paredes)
 //   enchimento= (volume − casca) × enchimento %
 //   gramas    = (casca + enchimento) × densidade × fatorGramas
 //   tempo     = volume extrudido / velocidade volumétrica × 1,35 (viagens, acelerações)
@@ -18,6 +18,7 @@ export type ConfigEstimativa = {
   material: string;          // PLA, PETG… (densidade)
   alturaCamada: number;      // mm
   espessuraCasca: number;    // mm (≈ 2 paredes × 0,42)
+  espessuraTopoFundo: number; // mm por face horizontal (média de topo 5 e fundo 3 camadas de 0,2)
   enchimentoPct: number;     // %
   velocidadeMm3s: number;    // fluxo médio real da impressora (mm³/s)
   purgaTrocaG: number;       // g de purga por troca de cor (AMS)
@@ -27,7 +28,7 @@ export type ConfigEstimativa = {
 };
 
 export const ESTIMATIVA_OMISSAO: ConfigEstimativa = {
-  material: 'PLA', alturaCamada: 0.2, espessuraCasca: 0.84, enchimentoPct: 15,
+  material: 'PLA', alturaCamada: 0.2, espessuraCasca: 0.84, espessuraTopoFundo: 0.8, enchimentoPct: 15,
   velocidadeMm3s: 8, purgaTrocaG: 0.5, tempoTrocaS: 45, fatorGramas: 1, fatorTempo: 1,
 };
 
@@ -38,6 +39,7 @@ export function configDeEntrada(e: Partial<EntradaCalc>): ConfigEstimativa {
     material: e.filamentos?.[0]?.material ?? 'PLA',
     alturaCamada: n(e.alturaCamada, ESTIMATIVA_OMISSAO.alturaCamada),
     espessuraCasca: ESTIMATIVA_OMISSAO.espessuraCasca,
+    espessuraTopoFundo: ESTIMATIVA_OMISSAO.espessuraTopoFundo,
     enchimentoPct: typeof e.enchimentoPct === 'number' && e.enchimentoPct >= 0 ? Math.min(100, e.enchimentoPct) : ESTIMATIVA_OMISSAO.enchimentoPct,
     velocidadeMm3s: n(e.velocidadeMm3s, ESTIMATIVA_OMISSAO.velocidadeMm3s),
     purgaTrocaG: typeof e.purgaTrocaG === 'number' && e.purgaTrocaG >= 0 ? e.purgaTrocaG : ESTIMATIVA_OMISSAO.purgaTrocaG,
@@ -59,10 +61,13 @@ export type Estimativa = {
   dimensoes: [number, number, number];   // mm (x, y, z no eixo do ficheiro)
 };
 
-type Analise = { volume: number; area: number; min: [number, number, number]; max: [number, number, number] };
+type Analise = { volume: number; area: number; areaH: number; min: [number, number, number]; max: [number, number, number] };
 
-function analisar(tri: ArrayLike<number>): Analise {
-  let v = 0, a = 0;
+function analisar(tri: ArrayLike<number>, eixo: number): Analise {
+  let v = 0, a = 0, ah = 0, planasTot = 0;
+  // faces planas na horizontal por cota: as de baixo e de cima à mesma altura são juntas internas
+  // (p.ex. a base do pp3d é feita de várias camadas coladas) e anulam-se, como no slicer
+  const planas = new Map<number, number>();
   const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 8 < tri.length; i += 9) {
     const ax = tri[i], ay = tri[i + 1], az = tri[i + 2];
@@ -70,32 +75,42 @@ function analisar(tri: ArrayLike<number>): Analise {
     const cx = tri[i + 6], cy = tri[i + 7], cz = tri[i + 8];
     v += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
     const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
-    a += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+    const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+    const len = Math.hypot(n[0], n[1], n[2]);
+    a += len / 2;
+    if (len > 0 && Math.abs(n[eixo]) > len * 0.9999) {
+      const z = Math.round(tri[i + eixo] * 100);
+      planas.set(z, (planas.get(z) ?? 0) + n[eixo] / 2);
+      planasTot += len / 2;
+    } else ah += Math.abs(n[eixo]) / 2;   // projeção das faces inclinadas
     for (const [x, y, z] of [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]) {
       if (x < min[0]) min[0] = x; if (y < min[1]) min[1] = y; if (z < min[2]) min[2] = z;
       if (x > max[0]) max[0] = x; if (y > max[1]) max[1] = y; if (z > max[2]) max[2] = z;
     }
   }
-  return { volume: Math.abs(v), area: a, min, max };
+  let planasNet = 0;
+  for (const s of planas.values()) planasNet += Math.abs(s);
+  // as juntas internas saem também da área total (não são paredes nem topos reais)
+  return { volume: Math.abs(v), area: a - (planasTot - planasNet), areaH: ah + planasNet, min, max };
 }
 
 /** eixo das camadas: 2 = z (ficheiros STL/3MF); na cena do three.js depende da pré-visualização. dimensoes = [lado, lado, altura]. */
 export function estimarPecas(pecas: PecaMalha[], cfg: ConfigEstimativa = ESTIMATIVA_OMISSAO, eixo: 0 | 1 | 2 = 2): Estimativa | null {
-  const an = pecas.map((p) => ({ cor: (p.cor || '#888888').toUpperCase(), a: analisar(p.tri) })).filter((x) => x.a.volume > 1e-3);
+  const an = pecas.map((p) => ({ cor: (p.cor || '#888888').toUpperCase(), a: analisar(p.tri, eixo) })).filter((x) => x.a.volume > 1e-3);
   if (!an.length) return null;
   const dens = MATERIAIS[cfg.material] ?? 1.24;
   const enc = cfg.enchimentoPct / 100;
 
-  const porCorMap = new Map<string, { g: number; lo: number; hi: number }>();
+  const porCorMap = new Map<string, { g: number; faixas: [number, number][] }>();
   let volExtrudido = 0, volume = 0;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (const { cor, a } of an) {
-    const casca = Math.min(a.volume, a.area * cfg.espessuraCasca);
+    const casca = Math.min(a.volume, a.areaH * cfg.espessuraTopoFundo + Math.max(0, a.area - a.areaH) * cfg.espessuraCasca);
     const ext = casca + (a.volume - casca) * enc;
     volExtrudido += ext; volume += a.volume;
     const g = (ext / 1000) * dens * cfg.fatorGramas;
-    const c = porCorMap.get(cor) ?? { g: 0, lo: Infinity, hi: -Infinity };
-    c.g += g; c.lo = Math.min(c.lo, a.min[eixo]); c.hi = Math.max(c.hi, a.max[eixo]);
+    const c = porCorMap.get(cor) ?? { g: 0, faixas: [] };
+    c.g += g; c.faixas.push([a.min[eixo], a.max[eixo]]);
     porCorMap.set(cor, c);
     for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], a.min[k]); max[k] = Math.max(max[k], a.max[k]); }
   }
@@ -110,7 +125,7 @@ export function estimarPecas(pecas: PecaMalha[], cfg: ConfigEstimativa = ESTIMAT
     let ultima: string | null = null;
     for (let l = 0; l < camadas; l++) {
       const zc = min[eixo] + (l + 0.5) * h;
-      const aqui = faixas.filter(([, f]) => zc >= f.lo - 1e-6 && zc <= f.hi + 1e-6).map(([c]) => c);
+      const aqui = faixas.filter(([, f]) => f.faixas.some(([lo, hi]) => zc > lo && zc < hi)).map(([c]) => c);
       if (!aqui.length) continue;
       const temUltima: boolean = ultima !== null && aqui.includes(ultima);
       trocas += aqui.length - (temUltima || ultima === null ? 1 : 0);
