@@ -30,12 +30,14 @@ import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, 
 import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
+import { EstimadorCena, CartaoEstimativa, type DadosEstimativa } from './EstimativaCusto';
 
 type Preview3DProps = {
   params: Record<string, any>;
   stlFilePath?: string | null;
   coresPatamares?: string[];
   pecasCaixaLuz?: string[]; // que peças mostrar em conjunto (corpo/tampa/nome) — só letra-caixa-luz
+  estimativaCusto?: { nome?: string } | null; // makers/admin: cartão com gramas, tempo, custo e PVP (EstimativaCusto.tsx)
 };
 
 const FONT_MAP: Record<string, string> = {
@@ -1936,7 +1938,8 @@ function AmbientadorPreview({ params, abrir, cheiro }: { params: Record<string, 
 }
 
 // ── Componente principal ──
-export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCaixaLuz }: Preview3DProps) {
+export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCaixaLuz, estimativaCusto }: Preview3DProps) {
+  const [dadosEst, setDadosEst] = useState<DadosEstimativa>(null);
   const isPetTag    = !!stlFilePath;
   // Iluminárias (abajur torcido / candeeiro perfurado) — ver IluminariaPreview.tsx
   const isIluminaria = !isPetTag && geradorIluminaria(params) !== null;
@@ -2088,6 +2091,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             <CaixaPreview params={params} />
           )}
 
+          {estimativaCusto && <EstimadorCena onDados={setDadosEst} />}
+
           <OrbitControls
             makeDefault
             enablePan={false}
@@ -2098,6 +2103,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           />
         </Suspense>
       </Canvas>
+      {estimativaCusto && <CartaoEstimativa dados={dadosEst} nome={estimativaCusto.nome} />}
       {modeloPCExtra === 'frente_verso' && (
         <button type="button" onClick={() => setVirado((v) => !v)}
           style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 64, padding: '8px 16px', background: 'rgba(15,23,42,0.85)', color: '#e2e8f0', fontSize: 13, fontWeight: 700, borderRadius: 10, border: '1px solid rgba(148,163,184,0.35)', cursor: 'pointer' }}>

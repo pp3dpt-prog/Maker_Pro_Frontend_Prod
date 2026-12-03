@@ -1048,6 +1048,7 @@ export default function PageInner() {
           stlFilePath={design.stl_file_path}
           thumbnailUrl={design.thumbnail_url}
           coresPatamares={coresPatamares}
+          estimativaCusto={userId && (tipo === 'maker' || tipo === 'ambos' || isAdmin) ? { nome: design.nome } : null}
         />
         <button type="button" className={styles.mobileBtn} onClick={() => setMobileDrawerOpen(true)}>
           ⚙️ Personalizar

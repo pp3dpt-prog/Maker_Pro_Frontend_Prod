@@ -48,6 +48,14 @@ export type EntradaCalc = {
   ivaPct: number;
   envio: number;
   descontos: number[];
+  // estimativa sem slicer (lib/estimativaImpressao.ts) — guardados no perfil da impressora
+  alturaCamada?: number;          // mm
+  enchimentoPct?: number;         // %
+  velocidadeMm3s?: number;        // fluxo médio real (mm³/s)
+  purgaTrocaG?: number;           // g por troca de cor (AMS)
+  tempoTrocaS?: number;           // s por troca de cor (AMS)
+  fatorGramas?: number;           // calibração: gramas do slicer ÷ estimativa
+  fatorTempo?: number;            // calibração: tempo do slicer ÷ estimativa
 };
 
 export type ParteCusto = 'material' | 'energia' | 'maquina' | 'falhas' | 'maoObra' | 'componentes' | 'consumiveis' | 'embalagem' | 'licenca' | 'modelacao';
@@ -127,7 +135,8 @@ export function calcular(e: EntradaCalc): ResultadoCalc {
 }
 
 // Campos guardados em cada tipo de perfil (tabela prod_calc_perfis, coluna dados).
-export const CAMPOS_IMPRESSORA = ['consumoW', 'precoMaquina', 'amortMeses', 'horasDia', 'diasMes', 'manutencaoHora', 'taxaFalhas'] as const;
+export const CAMPOS_IMPRESSORA = ['consumoW', 'precoMaquina', 'amortMeses', 'horasDia', 'diasMes', 'manutencaoHora', 'taxaFalhas',
+  'alturaCamada', 'enchimentoPct', 'velocidadeMm3s', 'purgaTrocaG', 'tempoTrocaS', 'fatorGramas', 'fatorTempo'] as const;
 export const CAMPOS_GERAL = ['precoKWh', 'valorHora', 'prepMin', 'posProcMin', 'embalagem', 'margem', 'comissaoPct', 'comissaoFixa', 'ivaPct'] as const;
 
 export const ENTRADA_INICIAL: EntradaCalc = {
@@ -138,4 +147,5 @@ export const ENTRADA_INICIAL: EntradaCalc = {
   precoKWh: 0.2, valorHora: 10, prepMin: 5, posProcMin: 2, pinturaMin: 0,
   componentes: [], consumiveis: 0, embalagem: 0.3, licenca: 0, licencaPecas: 50, modelacao: 0,
   margem: 100, comissaoPct: 0, comissaoFixa: 0, ivaPct: 23, envio: 0, descontos: [10, 15, 20],
+  alturaCamada: 0.2, enchimentoPct: 15, velocidadeMm3s: 8, purgaTrocaG: 0.5, tempoTrocaS: 45, fatorGramas: 1, fatorTempo: 1,
 };

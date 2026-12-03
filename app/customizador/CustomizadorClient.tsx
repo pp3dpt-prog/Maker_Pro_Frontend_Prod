@@ -27,6 +27,7 @@ type Props = {
   stlFilePath?: string | null; // caminho do modelo em branco (pet-tags)
   thumbnailUrl?: string | null; // imagem de preview para produtos sem preview nativo
   coresPatamares?: string[]; // cores do preview do porta-chaves com patamares (só visual)
+  estimativaCusto?: { nome?: string } | null; // makers/admin: estimativa de gramas, tempo, custo e PVP
 };
 
 export default function CustomizadorClient({
@@ -37,6 +38,7 @@ export default function CustomizadorClient({
   stlFilePath,
   thumbnailUrl,
   coresPatamares,
+  estimativaCusto,
 }: Props) {
   // Preview ao vivo (3D em tempo real):
   //  - pet-tags: têm stlFilePath (modelo em branco + texto sobreposto)
@@ -112,7 +114,7 @@ export default function CustomizadorClient({
         <>
           {temPreviewVivo ? (
             /* Preview 3D ao vivo — actualiza com os parâmetros em tempo real */
-            <Preview3D params={params} stlFilePath={stlFilePath} coresPatamares={coresPatamares} pecasCaixaLuz={isCaixaLuz ? pecasVisiveis : undefined} />
+            <Preview3D params={params} stlFilePath={stlFilePath} coresPatamares={coresPatamares} pecasCaixaLuz={isCaixaLuz ? pecasVisiveis : undefined} estimativaCusto={estimativaCusto} />
           ) : thumbnailUrl ? (
             /* Produtos sem preview ao vivo: mostrar thumbnail como exemplo */
             <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#020617' }}>

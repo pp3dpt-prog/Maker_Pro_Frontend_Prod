@@ -8,6 +8,8 @@ import {
   calcular, MATERIAIS, ENTRADA_INICIAL, CAMPOS_GERAL, CAMPOS_IMPRESSORA,
   type EntradaCalc, type FilamentoUsado, type ParteCusto,
 } from '@/lib/calculadoraCustos';
+import { type Estimativa } from '@/lib/estimativaImpressao';
+import EstimativaLote from './EstimativaLote';
 
 type TipoPerfil = 'material' | 'impressora' | 'geral';
 type Perfil = { id: string; tipo: TipoPerfil; nome: string; material: string | null; dados: Record<string, number> };
@@ -81,6 +83,21 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
     setPerfis((data ?? []) as Perfil[]);
   }, []);
 
+  // vindo do customizador: /makers/calculadora?nome=…&g=7.2,1.1&min=25&purga=1.5
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const gs = (q.get('g') || '').split(',').map(Number).filter((v) => isFinite(v) && v > 0);
+    if (!gs.length) return;
+    setE((p) => ({
+      ...p,
+      pecasPorPlaca: 1,
+      tempoImpressaoMin: Math.max(0, Number(q.get('min')) || 0),
+      purgaG: Math.max(0, Number(q.get('purga')) || 0),
+      filamentos: gs.map((g, i) => ({ ...(p.filamentos[i] ?? p.filamentos[0]), modo: 'gramas' as const, gramas: Math.round(g * 10) / 10, metros: 0 })),
+    }));
+    if (q.get('nome')) setNomePeca(q.get('nome')!.slice(0, 80));
+  }, []);
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (!user) return;
@@ -108,7 +125,7 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
     const atual = t === 'impressora' ? selImp : selGeral;
     const campos = t === 'impressora' ? CAMPOS_IMPRESSORA : CAMPOS_GERAL;
     const dados: Record<string, number> = {};
-    for (const k of campos) dados[k] = e[k] as number;
+    for (const k of campos) if (typeof e[k] === "number") dados[k] = e[k] as number;
     if (atual) {
       const { error } = await supabase.from('prod_calc_perfis').update({ dados }).eq('id', atual);
       if (error) return flash('Erro ao guardar: ' + error.message);
@@ -159,6 +176,21 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
     return g;
   }, [perfis]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function usarEstimativa(nome: string, est: Estimativa, porPlaca: number) {
+    setNomePeca(nome);
+    setE((p) => ({
+      ...p,
+      pecasPorPlaca: porPlaca,
+      tempoImpressaoMin: Math.round(est.minutos * porPlaca),
+      purgaG: Math.round(est.purgaG * porPlaca * 10) / 10,
+      filamentos: (est.porCor.length ? est.porCor : [{ cor: '', gramas: est.gramas }]).map((c, i) => ({
+        ...(p.filamentos[i] ?? p.filamentos[0]), modo: 'gramas' as const, gramas: Math.round(c.gramas * porPlaca * 10) / 10, metros: 0,
+      })),
+    }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    flash('Valores da estimativa colocados na calculadora.');
+  }
+
   const partes = PARTES.filter(([k]) => r.porUnidade[k] > 0.0005);
   const maior = [...partes].sort((a, b) => r.porUnidade[b[0]] - r.porUnidade[a[0]])[0];
 
@@ -182,6 +214,7 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
       {msg && <div role="status" style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#1e293b', color: '#f1f5f9', padding: '10px 18px', borderRadius: 10, fontSize: 14, zIndex: 50 }}>{msg}</div>}
       <div className="pp3d-calc-grid" style={st.grid}>
         <div>
+          <EstimativaLote base={e} onUsar={usarEstimativa} card={st.card} btn={st.btn} ghost={st.ghost} h2={st.h2} sub={st.sub} />
           <Seccao titulo="Peça" sub="Valores do fatiador para a placa inteira.">
             <div style={st.fields}>
               <label style={st.label}><span>Nome da peça</span><input style={st.input} value={nomePeca} onChange={ev => setNomePeca(ev.target.value)} placeholder="Ex.: porta-chaves" /></label>
@@ -235,6 +268,17 @@ export default function CalculadoraCustos({ modo = 'maker' }: { modo?: 'maker' |
               <Campo label="Dias por mês" value={e.diasMes} onChange={v => set('diasMes', v)} />
               <Campo label="Manutenção (€/hora)" hint="bicos, correias, placa" value={e.manutencaoHora} onChange={v => set('manutencaoHora', v)} />
               <Campo label="Taxa de falhas (%)" value={e.taxaFalhas} onChange={v => set('taxaFalhas', v)} />
+            </div>
+            <h2 style={{ ...st.h2, marginTop: 20 }}>Estimativa sem slicer</h2>
+            <p style={st.sub}>Usado nas estimativas dos modelos do pp3d e dos ficheiros largados acima. Para calibrar: fatia uma peça no slicer e divide o valor do slicer pelo estimado.</p>
+            <div style={st.fields}>
+              <Campo label="Altura de camada (mm)" value={e.alturaCamada ?? 0.2} onChange={v => set('alturaCamada', v)} />
+              <Campo label="Enchimento (%)" value={e.enchimentoPct ?? 15} onChange={v => set('enchimentoPct', v)} />
+              <Campo label="Fluxo médio (mm³/s)" hint="Bambu/AMS ≈ 8–12 · Ender ≈ 4–6" value={e.velocidadeMm3s ?? 8} onChange={v => set('velocidadeMm3s', v)} />
+              <Campo label="Purga por troca de cor (g)" value={e.purgaTrocaG ?? 0.5} onChange={v => set('purgaTrocaG', v)} />
+              <Campo label="Tempo por troca de cor (s)" value={e.tempoTrocaS ?? 45} onChange={v => set('tempoTrocaS', v)} />
+              <Campo label="Calibração gramas (×)" hint="gramas do slicer ÷ estimadas" value={e.fatorGramas ?? 1} onChange={v => set('fatorGramas', v)} />
+              <Campo label="Calibração tempo (×)" hint="tempo do slicer ÷ estimado" value={e.fatorTempo ?? 1} onChange={v => set('fatorTempo', v)} />
             </div>
             <p style={{ ...st.hint, marginTop: 10 }}>A máquina custa-te {eur(r.amortHora)} por hora de impressão até estar paga.</p>
           </Seccao>
