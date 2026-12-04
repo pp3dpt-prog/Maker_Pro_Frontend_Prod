@@ -7,6 +7,7 @@
 //         • marcar_pago: true → regista o pagamento à mão (ex.: transferência)
 //   POST  { acao: 'preparar_fatura', id, nome, tamanho } → URL de upload assinado
 //         { acao: 'confirmar_fatura', id, path, nome }   → associa a fatura à encomenda
+//         { acao: 'apagar_ficheiro_fatura', path }       → limpa a fatura de uma encomenda apagada
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { assertAdmin } from '@/lib/assertAdmin';
@@ -133,6 +134,18 @@ export async function POST(request: Request) {
   if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
   const admin = adminDb();
   const b = await request.json().catch(() => ({}));
+
+  // Ficheiro de fatura de uma encomenda já apagada (limpeza do storage)
+  if (b.acao === 'apagar_ficheiro_fatura') {
+    const path = String(b.path ?? '');
+    if (!path.startsWith('faturas/') || path.includes('..')) return NextResponse.json({ error: 'Caminho inválido.' }, { status: 400 });
+    const encId = path.split('/')[1];
+    const { data: ainda } = await admin.from('prod_loja_encomendas').select('id').eq('id', encId).maybeSingle();
+    if (ainda) return NextResponse.json({ error: 'A encomenda ainda existe.' }, { status: 400 });
+    await admin.storage.from(BUCKET_PARCEIROS).remove([path]);
+    return NextResponse.json({ ok: true });
+  }
+
   const enc = await carregar(admin, String(b.id ?? ''));
   if (!enc) return NextResponse.json({ error: 'Encomenda não encontrada.' }, { status: 404 });
   const nome = String(b.nome ?? '').trim().slice(0, 200);

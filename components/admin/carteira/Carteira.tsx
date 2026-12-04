@@ -15,6 +15,7 @@ import {
 } from './dados';
 import Inventario from './Inventario';
 import ComprasFornecedor from './ComprasFornecedor';
+import { apagarEncomendaLoja } from '@/lib/admin/apagar';
 
 type Sub = 'resumo' | 'receitas' | 'despesas' | 'compras' | 'faturacao' | 'envios' | 'inventario';
 type Periodo = 'mes' | 'mes_passado' | 'ano' | 'ano_passado' | 'tudo';
@@ -258,7 +259,21 @@ function TabelaLinhas({ modo, linhas, artigos, onChange, faturaInicial = 'todas'
   }
 
   async function apagar(l: Linha) {
-    if (!confirm('Apagar este lançamento? Não dá para desfazer.')) return;
+    // Encomenda (loja ou parceiro): apaga a encomenda inteira
+    if (l.origem === 'loja') {
+      const numero = Number(l.descricao.match(/#(\d+)/)?.[1] ?? 0);
+      if (await apagarEncomendaLoja({ id: l.origemId, numero, revendedor_id: l.categoria === 'parceiros' ? 'x' : null })) onChange();
+      return;
+    }
+    if (l.origem === 'pagamento') {
+      if (!confirm(`Apagar o pagamento "${l.descricao}" (${eur(l.valorCents)}) de ${l.entidade}?\n\nSó o registo do pagamento é apagado — o plano ou os downloads do utilizador não mudam. Não dá para desfazer.`)) return;
+      await supabase.from('prod_carteira').delete().eq('origem', 'pagamento').eq('origem_id', l.origemId);
+      const { error } = await supabase.from('prod_pagamentos').delete().eq('id', l.origemId);
+      if (error) alert('Erro: ' + error.message); else onChange();
+      return;
+    }
+    if (l.origem === 'orcamento') { alert('Os orçamentos apagam-se na área de pedidos de orçamento.'); return; }
+    if (!confirm(`Apagar "${l.descricao}" (${eur(l.valorCents)})? ${l.origem === 'inventario' ? 'O stock é recalculado. ' : ''}Não dá para desfazer.`)) return;
     const tabela = l.origem === 'inventario' ? 'prod_inv_movimentos' : 'prod_carteira';
     const { error } = await supabase.from(tabela).delete().eq('id', l.origemId);
     if (error) alert('Erro: ' + error.message); else onChange();
@@ -356,8 +371,9 @@ function TabelaLinhas({ modo, linhas, artigos, onChange, faturaInicial = 'todas'
                       </div>
                     </td>
                     <td style={s.td}>
-                      {(l.origem === 'manual' || l.origem === 'inventario') && (
-                        <button onClick={() => apagar(l)} title="Apagar" style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>✕</button>
+                      {l.origem !== 'orcamento' && (
+                        <button onClick={() => apagar(l)} title={l.origem === 'loja' ? 'Apagar a encomenda' : 'Apagar'}
+                          style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: 14 }}>🗑</button>
                       )}
                     </td>
                   </tr>

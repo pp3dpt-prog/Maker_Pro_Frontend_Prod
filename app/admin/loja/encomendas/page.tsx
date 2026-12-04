@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '../_ui';
+import { apagarEncomendaLoja } from '@/lib/admin/apagar';
 
 const ESTADOS = ['orcamento', 'aguarda_pagamento', 'pendente', 'confirmado', 'pago', 'enviado', 'entregue', 'cancelado'];
 
@@ -222,6 +223,11 @@ export default function EncomendasAdminPage() {
                             {ESTADOS.map(e => <option key={e} value={e}>{e}</option>)}
                           </select>
                         </div>
+
+                        <button style={{ ...s.btnDanger, marginLeft: 'auto' }}
+                          onClick={async () => { if (await apagarEncomendaLoja(enc)) { setExpandido(null); fetchEncomendas(); } }}>
+                          🗑 Apagar (teste / engano)
+                        </button>
 
                         {ehOrcamento && (
                           <>

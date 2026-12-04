@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
+import { apagarEncomendaFornecedor } from '@/lib/admin/apagar';
 import { CATEGORIAS_ARTIGO, CATEGORIAS_DESPESA, fmtQtd, paraCents, paraNum, type Artigo, type FaturaEstado } from './dados';
 
 type Linha = { id?: string; artigo_id: string | null; descricao: string | null; categoria: string | null; quantidade: number; total_cents: number; ordem: number };
@@ -188,6 +189,7 @@ function Detalhe({ enc, artigos, onChange }: { enc: Encomenda; artigos: Artigo[]
           </button>
         )}
 
+        <button style={s.btnDanger} disabled={busy} onClick={async () => { if (await apagarEncomendaFornecedor(enc)) onChange(); }}>🗑 Apagar</button>
         {enc.estado !== 'cancelada' && (
           <>
             <div style={{ width: 1, alignSelf: 'stretch', background: '#1e293b', margin: '0 4px' }} />
