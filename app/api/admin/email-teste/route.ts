@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
-import { REMETENTE_GERAL, remetenteReparacoes, temDominioProprio, emailAdmin } from '@/lib/remetentes';
+import { REMETENTE_GERAL, remetenteReparacoes, temDominioProprio, emailAdmin, responderPara } from '@/lib/remetentes';
 
 export async function POST() {
   const supabase = await createClient();
@@ -20,8 +20,8 @@ export async function POST() {
   const key = process.env.RESEND_API_KEY;
   const para = emailAdmin();
   const remetentes = [
-    { uso: 'Geral (loja, orçamentos, notas de encomendas)', from: REMETENTE_GERAL(), env: process.env.RESEND_FROM_EMAIL ? 'RESEND_FROM_EMAIL' : '(por omissão)' },
-    { uso: 'Reparações (PPtronica)', from: remetenteReparacoes(), env: process.env.RESEND_FROM_PPTRONICA ? 'RESEND_FROM_PPTRONICA' : '(derivado do geral)' },
+    { uso: 'PP3D (loja, orçamentos, campanhas PP3D)', from: REMETENTE_GERAL(), replyTo: responderPara('pp3d'), env: process.env.RESEND_FROM_EMAIL ? 'RESEND_FROM_EMAIL' : '(por omissão)' },
+    { uso: 'PPtronica (reparações, campanhas PPtronica)', from: remetenteReparacoes(), replyTo: responderPara('pptronica'), env: process.env.RESEND_FROM_PPTRONICA ? 'RESEND_FROM_PPTRONICA' : '(derivado do geral)' },
   ];
   if (!key) return NextResponse.json({ para, resultados: remetentes.map(r => ({ ...r, dominioProprio: temDominioProprio(r.from), ok: false, erro: 'Falta RESEND_API_KEY.' })) });
 
@@ -29,9 +29,9 @@ export async function POST() {
   const resultados = [];
   for (const r of remetentes) {
     const { error } = await resend.emails.send({
-      from: r.from, to: para, replyTo: para,
+      from: r.from, to: para, replyTo: r.replyTo,
       subject: `Teste de email pp3d — ${r.uso}`,
-      html: `<p>Teste do remetente <strong>${r.from.replace(/</g, '&lt;')}</strong> (${r.uso}).</p><p>Se recebeste isto, este remetente está a funcionar.</p>`,
+      html: `<p>Teste do remetente <strong>${r.from.replace(/</g, '&lt;')}</strong> (${r.uso}).</p><p>Se recebeste isto, este remetente está a funcionar. Ao responder, a resposta vai para <strong>${r.replyTo}</strong>.</p>`,
     });
     resultados.push({ ...r, dominioProprio: temDominioProprio(r.from), ok: !error, erro: error?.message ?? null });
   }

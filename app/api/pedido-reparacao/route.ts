@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
+import { remetenteReparacoes } from '@/lib/remetentes';
 
 type Contacto = { nome: string; email: string; telefone: string };
 
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
 
   const resendKey = process.env.RESEND_API_KEY;
   const adminEmail = process.env.PEDIDOS_ADMIN_EMAIL || process.env.RESEND_FROM_EMAIL_REPLY || 'pp3d.pt@gmail.com';
-  const fromEmail = process.env.RESEND_FROM_EMAIL || 'PPtronica <onboarding@resend.dev>';
+  const fromEmail = remetenteReparacoes();
 
   if (resendKey) {
     try {

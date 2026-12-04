@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
+import { remetente, marcaDoPedido, temDominioProprio } from '@/lib/remetentes';
 
 async function checkAdmin(userId: string, userEmail: string | undefined, supabaseUrl: string, serviceKey: string): Promise<boolean> {
   const adminEmail = process.env.ADMIN_EMAIL;
@@ -99,12 +100,18 @@ export async function POST(request: NextRequest) {
   const resendKey = process.env.RESEND_API_KEY;
   const adminEmail = process.env.PEDIDOS_ADMIN_EMAIL || 'pp3d.pt@gmail.com';
 
+  let emailTo = adminEmail;
   if (resendKey) {
     try {
       const resend = new Resend(resendKey);
 
-      // Banner de aviso — sempre incluído no email do admin para reencaminhar ao cliente
-      const adminBanner = `
+      // Com o domínio verificado, o orçamento vai direto ao cliente (cópia oculta para o admin);
+      // sem ele, vai para o admin com aviso para reencaminhar.
+      const { from, replyTo } = remetente(marcaDoPedido(pedido));
+      const direto = temDominioProprio(from) && !!pedido.contacto_email;
+      const peca = pedido.design_nome || pedido.equipamento || 'o teu pedido';
+      if (direto) emailTo = pedido.contacto_email;
+      const adminBanner = direto ? '' : `
         <div style="background:#713f12;border:1px solid #f59e0b40;border-radius:10px;padding:16px 20px;margin-bottom:24px">
           <p style="margin:0 0 6px;color:#fde68a;font-weight:700;font-size:13px">⚠️ REENCAMINHAR ao cliente</p>
           <p style="margin:0;color:#fde68a;font-size:13px">
@@ -123,13 +130,13 @@ export async function POST(request: NextRequest) {
           <div style="padding:32px">
             ${adminBanner}
             <p style="color:#94a3b8;font-size:15px;margin:0 0 24px">Olá <strong style="color:#f1f5f9">${escapeHtml(pedido.contacto_nome)}</strong>,</p>
-            <p style="color:#94a3b8;font-size:15px;margin:0 0 24px">Preparámos o teu orçamento para a peça <strong style="color:#f1f5f9">${escapeHtml(pedido.design_nome)}</strong>. Aqui estão os detalhes:</p>
+            <p style="color:#94a3b8;font-size:15px;margin:0 0 24px">Preparámos o teu orçamento para ${pedido.tipo_pedido === 'reparacao' ? 'a reparação de' : 'a peça'} <strong style="color:#f1f5f9">${escapeHtml(peca)}</strong>. Aqui estão os detalhes:</p>
 
             <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:24px;margin-bottom:24px">
               <table style="width:100%;border-collapse:collapse">
                 <tr>
                   <td style="padding:8px 0;color:#64748b;font-size:14px">Peça</td>
-                  <td style="padding:8px 0;color:#f1f5f9;font-weight:700;font-size:14px;text-align:right">${escapeHtml(pedido.design_nome)}</td>
+                  <td style="padding:8px 0;color:#f1f5f9;font-weight:700;font-size:14px;text-align:right">${escapeHtml(peca)}</td>
                 </tr>
                 <tr style="border-top:1px solid #1e293b">
                   <td style="padding:8px 0;color:#64748b;font-size:14px">Preço estimado</td>
@@ -162,16 +169,17 @@ export async function POST(request: NextRequest) {
       // Envia sempre para o admin com onboarding@resend.dev (não precisa de domínio verificado).
       // Quando o domínio pp3d.pt estiver verificado no Resend, mudar para enviar ao cliente.
       const { error: resendError } = await resend.emails.send({
-        from: process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>',
-        to: adminEmail,
-        replyTo: pedido.contacto_email,
-        subject: `[REENCAMINHAR a ${pedido.contacto_email}] Orçamento — ${pedido.design_nome}`,
+        from,
+        to: direto ? pedido.contacto_email : adminEmail,
+        ...(direto ? { bcc: adminEmail } : {}),
+        replyTo: direto ? replyTo : pedido.contacto_email,
+        subject: direto ? `Orçamento — ${peca}` : `[REENCAMINHAR a ${pedido.contacto_email}] Orçamento — ${peca}`,
         html,
       });
 
       if (resendError) {
         console.error('[enviar-orcamento] erro Resend:', resendError);
-        return NextResponse.json({ ok: true, emailError: resendError.message, emailTo: adminEmail });
+        return NextResponse.json({ ok: true, emailError: resendError.message, emailTo });
       }
 
     } catch (e) {
@@ -181,5 +189,5 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, emailTo: adminEmail });
+  return NextResponse.json({ ok: true, emailTo });
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
+import { remetente, type Marca } from '@/lib/remetentes';
 
 export async function POST(request: NextRequest) {
   const { campanha_id } = await request.json();
@@ -69,7 +70,10 @@ export async function POST(request: NextRequest) {
   }
 
   const resend = new Resend(resendKey);
-  const fromEmail = process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>';
+  // Remetente e respostas conforme a marca da campanha (PP3D ou PPtronica)
+  const marca: Marca = campanha.marca === 'pptronica' ? 'pptronica' : 'pp3d';
+  const { from: fromEmail, replyTo } = remetente(marca);
+  const nomeMarca = marca === 'pptronica' ? 'PPtronica' : 'PP3D';
 
   // ── Corpo do email: HTML personalizado (se existir) ou template automático ──
   const corpoPersonalizado = campanha.conteudo_html?.trim();
@@ -80,12 +84,12 @@ export async function POST(request: NextRequest) {
     <body style="margin:0;padding:0;background:#0f0f1e;font-family:sans-serif;color:#f1f5f9;">
       <div style="max-width:600px;margin:40px auto;background:#16162d;border-radius:16px;padding:40px;border:1px solid rgba(255,255,255,0.08);">
         <div style="margin-bottom:24px;">
-          <span style="color:#6366f1;font-weight:900;font-size:20px;font-style:italic;letter-spacing:-0.03em;">MAKERPRO</span>
+          <span style="color:#6366f1;font-weight:900;font-size:20px;font-style:italic;letter-spacing:-0.03em;">${nomeMarca}</span>
         </div>
         <h1 style="color:#f1f5f9;font-size:24px;font-weight:900;margin:0 0 16px;letter-spacing:-0.03em;">${campanha.titulo}</h1>
         <p style="color:#94a3b8;font-size:15px;line-height:1.7;margin:0 0 32px;">${(campanha.conteudo ?? '').replace(/\n/g, '<br>')}</p>
         <a href="${process.env.NEXT_PUBLIC_APP_URL ?? 'https://makerpro.pt'}" style="display:inline-block;background:#6366f1;color:white;padding:12px 28px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px;">Ver na plataforma</a>
-        <p style="color:#334155;font-size:12px;margin-top:32px;">Recebeste este email porque tens conta no PP3D.</p>
+        <p style="color:#334155;font-size:12px;margin-top:32px;">Recebeste este email porque tens conta no PP3D.${marca === 'pptronica' ? ' PPtronica é o serviço de reparações da PP3D.' : ''} Podes responder diretamente a este email.</p>
       </div>
     </body>
     </html>
@@ -102,6 +106,7 @@ export async function POST(request: NextRequest) {
         resend.emails.send({
           from: fromEmail,
           to: email,
+          replyTo,
           subject: campanha.titulo,
           html,
         })
@@ -110,5 +115,5 @@ export async function POST(request: NextRequest) {
     enviados += lote.length;
   }
 
-  return NextResponse.json({ success: true, enviados, segmento });
+  return NextResponse.json({ success: true, enviados, segmento, remetente: fromEmail });
 }

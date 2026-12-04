@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import { REMETENTE_GERAL, temDominioProprio, emailAdmin, responderPara } from '@/lib/remetentes';
 import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
@@ -51,9 +52,10 @@ export async function POST(request: Request) {
     try {
       const resend = new Resend(resendKey);
       await resend.emails.send({
-        from: process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>',
-        to: process.env.PEDIDOS_ADMIN_EMAIL || 'pp3d.pt@gmail.com', // sandbox fallback
-        replyTo: ticket.user_email,
+        from: REMETENTE_GERAL(),
+        // Com domínio verificado vai direto ao utilizador (respostas para o Gmail); sem ele, para o admin
+        to: temDominioProprio(REMETENTE_GERAL()) ? ticket.user_email : emailAdmin(),
+        replyTo: temDominioProprio(REMETENTE_GERAL()) ? responderPara('pp3d') : ticket.user_email,
         subject: `[Suporte PP3D] Resposta ao teu pedido: ${ticket.assunto}`,
         html: `
           <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;background:#080c10;color:#f1f5f9;padding:32px;border-radius:16px">

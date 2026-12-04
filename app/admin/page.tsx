@@ -13,7 +13,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 interface Cupom { id: number; codigo: string; desconto_percent: number; usos_atuais: number; max_usos: number; ativo: boolean; tipo?: string | null; notas?: string | null; }
 interface TicketSuporte { id: string; assunto: string; mensagem?: string; user_email: string; status: 'aberto' | 'fechado'; prioridade: 'baixa' | 'media' | 'alta'; created_at: string; resposta?: string; respondido_em?: string; }
-interface Campanha { id: string; titulo: string; tipo: string; segmento: string; conteudo?: string | null; conteudo_html?: string | null; cliques: number; vistas: number; ativa: boolean; expira_em?: string | null; created_at: string; }
+interface Campanha { id: string; titulo: string; tipo: string; segmento: string; marca?: string | null; conteudo?: string | null; conteudo_html?: string | null; cliques: number; vistas: number; ativa: boolean; expira_em?: string | null; created_at: string; }
 
 const SEGMENTO_LABEL: Record<string, string> = {
   todos: 'Todos',
@@ -101,6 +101,7 @@ export default function AdminDashboard() {
   const [campTitulo, setCampTitulo] = useState('');
   const [campCanal, setCampCanal] = useState('novidade');
   const [campSegmento, setCampSegmento] = useState('todos');
+  const [campMarca, setCampMarca] = useState<'pp3d' | 'pptronica'>('pp3d');
   const [campConteudo, setCampConteudo] = useState('');
   const [campExpira, setCampExpira] = useState('');
   const [usarHtml, setUsarHtml] = useState(false);
@@ -157,6 +158,7 @@ export default function AdminDashboard() {
       titulo: campTitulo,
       tipo: campCanal,
       segmento: campSegmento,
+      marca: campMarca,
       conteudo: campConteudo,
       conteudo_html: usarHtml ? campHtml : null,
       expira_em: campExpira ? new Date(campExpira).toISOString() : null,
@@ -173,7 +175,7 @@ export default function AdminDashboard() {
 
   const enviarNewsletter = async (camp: Campanha) => {
     const segLabel = SEGMENTO_LABEL[camp.segmento] ?? camp.segmento;
-    if (!confirm(`Enviar "${camp.titulo}" por email a: ${segLabel}?`)) return;
+    if (!confirm(`Enviar "${camp.titulo}" por email a: ${segLabel}?\nRemetente: ${camp.marca === 'pptronica' ? 'PPtronica (pptronica@pp3d.pt)' : 'PP3D (geral@pp3d.pt)'}`)) return;
     setEnviandoId(camp.id); setNewsletterMsg(null);
     try {
       const res = await fetch('/api/enviar-campanha', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ campanha_id: camp.id }) });
@@ -719,6 +721,13 @@ export default function AdminDashboard() {
                   </select>
                 </div>
                 <div>
+                  <label style={s.label}>Marca (remetente do email)</label>
+                  <select style={s.input} value={campMarca} onChange={e => setCampMarca(e.target.value as 'pp3d' | 'pptronica')}>
+                    <option value="pp3d">PP3D — geral@pp3d.pt (respostas: pp3d.pt@gmail.com)</option>
+                    <option value="pptronica">PPtronica — pptronica@pp3d.pt (respostas: pptronica@gmail.com)</option>
+                  </select>
+                </div>
+                <div>
                   <label style={s.label}>Enviar para</label>
                   <select style={s.input} value={campSegmento} onChange={e => setCampSegmento(e.target.value)}>
                     <option value="todos">Todos os utilizadores</option>
@@ -833,6 +842,7 @@ export default function AdminDashboard() {
                         <span style={s.badge('rgba(99,102,241,0.15)', '#a5b4fc')}>
                           {SEGMENTO_LABEL[camp.segmento] ?? camp.segmento ?? 'Todos'}
                         </span>
+                        {camp.marca === 'pptronica' && <span style={{ ...s.badge('rgba(6,182,212,0.15)', '#67e8f9'), marginLeft: 6 }}>PPtronica</span>}
                       </td>
                       <td style={{ ...s.td, fontFamily: 'monospace', color: '#93c5fd' }}>{camp.cliques}</td>
                       <td style={s.td}>
