@@ -16,6 +16,7 @@ import {
 import Inventario from './Inventario';
 import ComprasFornecedor from './ComprasFornecedor';
 import { apagarEncomendaLoja } from '@/lib/admin/apagar';
+import Contas, { type Conta, type Transferencia } from './Contas';
 
 type Sub = 'resumo' | 'receitas' | 'despesas' | 'compras' | 'faturacao' | 'envios' | 'inventario';
 type Periodo = 'mes' | 'mes_passado' | 'ano' | 'ano_passado' | 'tudo';
@@ -87,6 +88,18 @@ export default function Carteira() {
   const [artigos, setArtigos] = useState<Artigo[]>([]);
   const [movimentos, setMovimentos] = useState<Movimento[]>([]);
   const [faturaFiltroInicial, setFaturaFiltroInicial] = useState<'todas' | FaturaEstado>('todas');
+  const [contas, setContas] = useState<Conta[]>([]);
+  const [transf, setTransf] = useState<Transferencia[]>([]);
+  const [painelContas, setPainelContas] = useState<null | 'transferir' | { editar: Conta | null }>(null);
+
+  const carregarContas = useCallback(async () => {
+    const [{ data: c }, { data: tr }] = await Promise.all([
+      supabase.from('prod_carteira_contas').select('*').eq('ativo', true).order('ordem'),
+      supabase.from('prod_carteira_transferencias').select('*').order('data', { ascending: false }).limit(500),
+    ]);
+    setContas((c ?? []) as Conta[]); setTransf((tr ?? []) as Transferencia[]);
+  }, []);
+  useEffect(() => { carregarContas(); }, [carregarContas]);
 
   const recarregar = useCallback(async () => {
     const r = await carregarTudo();
@@ -119,6 +132,20 @@ export default function Carteira() {
     };
   }, [linhas, noPeriodo]);
 
+  // Saldos: principal = inicial + recebido − pago (desde a data) ± transferências; outras = inicial ± transferências
+  const saldos = useMemo(() => contas.map(c => {
+    const tIn = transf.filter(x => x.para_conta_id === c.id && x.data >= c.saldo_inicial_data).reduce((a, x) => a + x.valor_cents, 0);
+    const tOut = transf.filter(x => x.de_conta_id === c.id && x.data >= c.saldo_inicial_data).reduce((a, x) => a + x.valor_cents, 0);
+    let entrou = 0, saiu = 0;
+    if (c.tipo === 'principal') {
+      const desde = linhas.filter(l => l.recebido && l.data >= c.saldo_inicial_data);
+      entrou = desde.filter(l => l.tipo === 'receita').reduce((a, l) => a + l.valorCents, 0);
+      saiu = desde.filter(l => l.tipo === 'despesa').reduce((a, l) => a + l.valorCents, 0);
+    }
+    return { conta: c, total: c.saldo_inicial_cents + entrou - saiu + tIn - tOut, entrou, saiu, tIn, tOut };
+  }), [contas, transf, linhas]);
+  const totalContas = saldos.reduce((a, x) => a + x.total, 0);
+
   const enviosPorFazer = envios.filter(e => ['pago', 'confirmado'].includes(e.estado)).length;
   const aRepor = artigos.filter(a => nivelStock(a) === 'repor');
   const aAcabar = artigos.filter(a => nivelStock(a) === 'aviso');
@@ -149,7 +176,7 @@ export default function Carteira() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>💼 Carteira</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#8a96aa' }}>Encomendas, envios, dinheiro recebido e por receber, faturação, despesas, compras a fornecedores e inventário.</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#8a96aa' }}>Contas, encomendas, envios, dinheiro recebido e por receber, faturação, despesas, compras a fornecedores e inventário.</p>
         </div>
         <select value={periodo} onChange={e => setPeriodo(e.target.value as Periodo)} style={{ ...s.input, width: 'auto', padding: '8px 12px' }}>
           {(Object.keys(PERIODO_LABEL) as Periodo[]).map(p => <option key={p} value={p}>{PERIODO_LABEL[p]}</option>)}
@@ -181,6 +208,8 @@ export default function Carteira() {
         <>
           {aba === 'resumo' && (
             <>
+              <Contas saldos={saldos} total={totalContas} transf={transf} contas={contas} painel={painelContas} setPainel={setPainelContas}
+                onChange={carregarContas} />
               <div style={sub.grid}>
                 <Kpi label="Recebido" valor={eur(r.recebido)} hint={PERIODO_LABEL[periodo]} cor="#34d399" onClick={() => setAba('receitas')} />
                 <Kpi label="Por receber" valor={eur(r.porReceber)} hint={`${r.porReceberN} em aberto (total)`} cor={r.porReceber > 0 ? '#fbbf24' : undefined} onClick={() => setAba('receitas')} />
@@ -556,4 +585,3 @@ function Envios({ envios, onChange }: { envios: Envio[]; onChange: () => void })
     </>
   );
 }
-
