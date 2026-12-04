@@ -4,6 +4,7 @@
 //         • estado 'enviada' (1.ª vez) → data_envio = agora; vencimento = envio + prazo
 //         • estado 'suspensa' exige motivo
 //         • resposta → responde à proposta (pode rever o total) e passa a 'proposta_respondida'
+//         • marcar_pago: true → regista o pagamento à mão (ex.: transferência)
 //   POST  { acao: 'preparar_fatura', id, nome, tamanho } → URL de upload assinado
 //         { acao: 'confirmar_fatura', id, path, nome }   → associa a fatura à encomenda
 import { NextResponse } from 'next/server';
@@ -13,6 +14,7 @@ import { adminDb } from '@/lib/revendedores-server';
 import { ESTADOS_ADMIN, ESTADOS_PARCEIRO, vencimentoDesde, prazoLabel, type Mensagem } from '@/lib/revendedores';
 import { BUCKET_PARCEIROS, MAX_BYTES_PARCEIROS, nomeSeguro } from '@/lib/parceirosFicheiros';
 import { avisoEncomendaParceiro } from '@/lib/loja-email';
+import { marcarEncomendaPaga } from '@/lib/revendedores-pagamentos';
 
 const eur = (c: number) => (c / 100).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
 
@@ -55,6 +57,11 @@ export async function PATCH(request: Request) {
   const b = await request.json().catch(() => ({}));
   const enc = await carregar(admin, String(b.id ?? ''));
   if (!enc) return NextResponse.json({ error: 'Encomenda não encontrada.' }, { status: 404 });
+
+  if (b.marcar_pago === true) {
+    const ok = await marcarEncomendaPaga(admin, enc.id, 'manual');
+    return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Já estava marcada como paga.' }, { status: 400 });
+  }
 
   const agora = new Date();
   const patch: Record<string, unknown> = {};

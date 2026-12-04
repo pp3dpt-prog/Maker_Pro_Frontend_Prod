@@ -13,8 +13,10 @@ type Enc = {
   prazo_pagamento: string | null; data_vencimento: string | null; envio_previsto: string | null; data_envio: string | null; pago_em: string | null;
   fatura_path: string | null; fatura_nome: string | null; notas: string | null; mensagens: Mensagem[] | null; morada_envio: any; nif: string | null;
   codigo_rastreio: string | null; transportadora: string | null; url_rastreio: string | null;
+  metodo_pago: string | null; lembretes: string[] | null;
   prod_loja_encomenda_itens: Item[];
 };
+const METODO: Record<string, string> = { mbway: 'MB WAY', multibanco: 'Multibanco', cartao: 'cartão', manual: 'manual' };
 
 async function api(method: string, body?: unknown, qs = '') {
   const res = await fetch(`/api/admin/revendedores/encomendas${qs}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -77,7 +79,9 @@ export default function EncomendasParceiros() {
                 </div>
                 {badge(e.estado)}
                 <strong>{eur(e.total_cents)}</strong>
-                <span style={{ fontSize: 12, color: '#8a96aa' }}>{e.fatura_path ? '🧾 faturada' : ''}{e.pago_em ? ' 💳 paga' : ''}</span>
+                <span style={{ fontSize: 12, color: e.pago_em ? '#4ade80' : e.data_vencimento && e.data_vencimento < new Date().toISOString().slice(0, 10) ? '#f87171' : '#8a96aa' }}>
+                  {e.fatura_path ? '🧾 ' : ''}{e.pago_em ? `paga${e.metodo_pago ? ` · ${METODO[e.metodo_pago] ?? e.metodo_pago}` : ''}` : e.data_vencimento && e.data_vencimento < new Date().toISOString().slice(0, 10) ? 'vencida' : 'por pagar'}
+                </span>
                 <span style={{ color: '#8a96aa' }}>{aberta === e.id ? '▴' : '▾'}</span>
               </div>
               {aberta === e.id && <Detalhe enc={e} onAtualizado={carregar} />}
@@ -139,7 +143,8 @@ function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) 
         <p style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.7 }}>
           Portes {enc.portes_cents ? eur(enc.portes_cents) : 'grátis'}{enc.codigo_usado ? ` · código ${enc.codigo_usado} (−${eur(enc.desconto_cents ?? 0)})` : ''}
           {' · '}Total <strong style={{ color: '#f1f5f9' }}>{eur(enc.total_cents)}</strong>{enc.pvp_total_cents != null && ` · PVP ${eur(enc.pvp_total_cents)}`}<br />
-          Pagamento: <strong>{prazoLabel(enc.prazo_pagamento)}</strong>{enc.pago_em && ` · pago a ${data(enc.pago_em)}`}
+          Pagamento: <strong>{prazoLabel(enc.prazo_pagamento)}</strong>{enc.pago_em && ` · pago a ${data(enc.pago_em)}${enc.metodo_pago ? ` (${METODO[enc.metodo_pago] ?? enc.metodo_pago})` : ''}`}
+          {!!enc.lembretes?.length && ` · lembretes enviados: ${enc.lembretes.join(', ')}`}
           {enc.data_envio && ` · enviada a ${data(enc.data_envio)}`}{enc.data_vencimento && ` · vence a ${data(enc.data_vencimento)}`}<br />
           Envio: {m.nome}, {m.morada}, {m.codigo_postal} {m.cidade}{m.telefone ? ` · ${m.telefone}` : ''}{enc.nif ? ` · NIF ${enc.nif}` : ''}
         </p>
@@ -211,6 +216,13 @@ function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) 
           if (rastreio.codigo !== (enc.codigo_rastreio ?? '') || rastreio.transportadora !== (enc.transportadora ?? '') || rastreio.url !== (enc.url_rastreio ?? '')) extra.rastreio = rastreio;
           guardar(extra);
         }}>Guardar alterações</button>
+
+        {!enc.pago_em && !['proposta', 'proposta_respondida', 'cancelada'].includes(enc.estado) && (
+          <button disabled={busy} style={{ ...s.btnGhost, color: '#4ade80', borderColor: 'rgba(74,222,128,0.4)' }}
+            onClick={() => { if (confirm(`Marcar a encomenda #${enc.numero} como paga (${eur(enc.total_cents)})?`)) guardar({ marcar_pago: true }); }}>
+            ✓ Marcar como paga (pagamento recebido por fora)
+          </button>
+        )}
 
         <div style={{ borderTop: '1px solid #1e293b', paddingTop: 12 }}>
           <label style={s.label}>Fatura</label>

@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { notificarAdminEncomenda, confirmarClienteEncomenda } from '@/lib/loja-email';
+import { marcarEncomendaPaga } from '@/lib/revendedores-pagamentos';
 
 export const runtime = 'nodejs';
 
@@ -79,13 +80,15 @@ export async function POST(req: NextRequest) {
         if (tipo === 'loja') {
           const encomendaId = session.metadata?.encomenda_id;
           if (encomendaId) {
-            // Encomendas de parceiro seguem o seu próprio ciclo: paga → 'submetida' (a pp3d marca rececionada)
+            // Encomendas de parceiro seguem o seu próprio ciclo (stock, estado e avisos em marcarEncomendaPaga)
             const { data: encRev } = await admin.from('prod_loja_encomendas')
               .select('revendedor_id').eq('id', encomendaId).maybeSingle();
+            if (encRev?.revendedor_id) {
+              if (session.payment_status === 'paid') await marcarEncomendaPaga(admin, encomendaId, 'cartao', session.id);
+              break;
+            }
             await admin.from('prod_loja_encomendas')
-              .update(encRev?.revendedor_id
-                ? { estado: 'submetida', payment_ref: session.id, pago_em: new Date().toISOString(), estado_atualizado_em: new Date().toISOString() }
-                : { estado: 'pago', payment_ref: session.id })
+              .update({ estado: 'pago', payment_ref: session.id })
               .eq('id', encomendaId);
 
             const { data: itens } = await admin

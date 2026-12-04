@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import ParceiroFicheiros from '@/components/ParceiroFicheiros';
 import MinhasEncomendas from '@/components/parceiro/MinhasEncomendas';
+import PagarEncomenda from '@/components/parceiro/PagarEncomenda';
 import { eur } from '@/lib/loja';
 import { calcularPedido, prazoLabel, type CodigoParceiro, type PortesParceiro, type Prazo } from '@/lib/revendedores';
 
@@ -69,6 +70,7 @@ export default function PainelParceiro() {
   const [modoProposta, setModoProposta] = useState(false);
   const [mensagemProposta, setMensagemProposta] = useState('');
   const [versaoEncomendas, setVersaoEncomendas] = useState(0);
+  const [aPagar, setAPagar] = useState<{ id: string; numero: number; total: number; telefone: string } | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -194,8 +196,15 @@ export default function PainelParceiro() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o pedido.');
-      if (json.tipo === 'pagamento' && json.url) { window.location.href = json.url; return; }
+      const tel = morada.telefone;
       novaEncomenda();
+      if (json.tipo === 'pagar') {
+        setAPagar({ id: json.encomenda_id, numero: json.numero, total: json.total_cents, telefone: tel });
+        carregarRascunhos(); setVersaoEncomendas(v => v + 1);
+        setAEnviar(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       setSucesso(json.tipo === 'proposta'
         ? `Pedido de proposta nº ${json.numero} enviado. A resposta da pp3d aparece em "As minhas encomendas".`
         : `Encomenda nº ${json.numero} registada (${prazoLabel(prazo)}). Acompanha-a em "As minhas encomendas".`);
@@ -261,6 +270,13 @@ export default function PainelParceiro() {
       {aba === 'encomendas' && <MinhasEncomendas key={versaoEncomendas} />}
       {aba === 'ficheiros' && <ParceiroFicheiros modo="parceiro" />}
 
+      {aba === 'nova' && aPagar && (
+        <div style={{ marginBottom: 20 }}>
+          <PagarEncomenda key={aPagar.id} encomendaId={aPagar.id} numero={aPagar.numero} totalCents={aPagar.total} telefone={aPagar.telefone}
+            onPago={() => setVersaoEncomendas(v => v + 1)}
+            onFechar={() => { setAPagar(null); setSucesso(`Encomenda nº ${aPagar.numero} registada. Podes pagá-la mais tarde em "As minhas encomendas".`); }} />
+        </div>
+      )}
       {aba === 'nova' && <>
       {sucesso && <div style={{ ...c.card, borderColor: '#166534' }}><p style={{ margin: 0, color: '#4ade80' }}>{sucesso}</p></div>}
       {/* Condições */}
@@ -394,7 +410,7 @@ export default function PainelParceiro() {
                   </button>
                 ))}
               </div>
-              {prazo === 'pronto' && <p style={{ fontSize: 12, color: '#8a96aa', margin: '6px 0 0' }}>Portes grátis. No fim és encaminhado para o pagamento.</p>}
+              {prazo === 'pronto' && <p style={{ fontSize: 12, color: '#8a96aa', margin: '6px 0 0' }}>Portes grátis. No fim pagas por MB WAY, referência Multibanco ou cartão.</p>}
             </div>
 
             <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>

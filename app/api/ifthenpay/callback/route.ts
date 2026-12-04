@@ -6,6 +6,7 @@
 
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { callbackParceiro } from '@/lib/revendedores-pagamentos';
 
 const admin = createAdmin(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,6 +22,14 @@ export async function GET(req: NextRequest) {
   console.log('[ifthenpay/callback] id:', orderId, 'amount:', amount, 'method:', paymentMethod);
 
   if (!orderId) return new Response('OK', { status: 200 });
+
+  // Encomendas de parceiros (MB WAY / Multibanco). Com IFTHENPAY_ANTI_PHISHING_KEY definida, a chave tem de coincidir.
+  const chave = process.env.IFTHENPAY_ANTI_PHISHING_KEY;
+  if (!chave || searchParams.get('key') === chave) {
+    if (await callbackParceiro(admin, orderId, amount, paymentMethod)) return new Response('OK', { status: 200 });
+  } else {
+    console.warn('[ifthenpay/callback] chave anti-phishing inválida para', orderId);
+  }
 
   // Buscar pagamento pelo orderId
   const { data: pagamento } = await admin
