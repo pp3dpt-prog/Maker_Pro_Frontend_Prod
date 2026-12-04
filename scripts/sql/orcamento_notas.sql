@@ -16,3 +16,7 @@ alter table public.prod_orcamento_notas enable row level security;
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('orcamentos_anexos', 'orcamentos_anexos', false, 52428800)
 on conflict (id) do nothing;
+
+-- Notas visíveis no dashboard do cliente (as enviadas por email passam a visíveis). (Já aplicado.)
+alter table public.prod_orcamento_notas add column if not exists visivel_cliente boolean not null default false;
+update public.prod_orcamento_notas set visivel_cliente = true where enviado_em is not null;

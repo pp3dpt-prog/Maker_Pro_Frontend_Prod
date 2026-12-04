@@ -39,9 +39,17 @@ export async function POST(req: NextRequest) {
   if (tipo === 'reparacao' && !equipamento) return NextResponse.json({ error: 'Indica o equipamento.' }, { status: 400 });
   const preco = b.preco_estimado === '' || b.preco_estimado == null ? null : Number(b.preco_estimado);
 
+  // Conta do cliente: a do pedido de origem, senão a conta com o mesmo email (para aparecer no dashboard dele)
+  let userId: string = origem?.user_id ?? '';
+  if (!userId && email) {
+    const { data: perfil } = await admin.from('prod_perfis').select('id').ilike('email', email).limit(1).maybeSingle();
+    if (perfil?.id) userId = perfil.id;
+  }
+  const semConta = !userId;
+
   const { data: novo, error } = await admin.from('prod_pedidos_orcamento').insert({
-    // Registo feito pelo admin: fica associado à conta do cliente quando vem de outro pedido, senão à do admin
-    user_id: origem?.user_id ?? user.id,
+    // Sem conta do cliente, fica na conta do admin (não aparece em nenhum dashboard de cliente)
+    user_id: userId || user.id,
     tipo_pedido: tipo,
     equipamento: tipo === 'reparacao' ? equipamento : null,
     design_nome: tipo === 'encomenda' ? (txt(b.design_nome) ?? equipamento) : null,
@@ -64,5 +72,5 @@ export async function POST(req: NextRequest) {
   if (origem) notas.push({ pedido_id: origem.id, texto: `Criado o registo de ${tipo === 'reparacao' ? 'reparação' : 'encomenda'} ${curto(novo.id)}.` });
   await admin.from('prod_orcamento_notas').insert(notas);
 
-  return NextResponse.json({ ok: true, id: novo.id });
+  return NextResponse.json({ ok: true, id: novo.id, semConta });
 }
