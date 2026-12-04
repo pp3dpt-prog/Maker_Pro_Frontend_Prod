@@ -155,3 +155,42 @@ export async function confirmarClienteEncomenda(opts: {
     console.error('[loja-email] erro confirmação cliente:', e);
   }
 }
+
+// Mensagem simples sobre uma encomenda de parceiro (proposta, mudança de estado…).
+// para: 'admin' → PEDIDOS_ADMIN_EMAIL; senão o email do parceiro (só com domínio verificado).
+export async function avisoEncomendaParceiro(opts: {
+  para: 'admin' | string;
+  numero: number;
+  titulo: string;
+  texto: string;        // texto simples; quebras de linha preservadas
+  replyTo?: string | null;
+}): Promise<void> {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return;
+  const adminEmail = process.env.PEDIDOS_ADMIN_EMAIL || 'pp3d.pt@gmail.com';
+  const from = process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>';
+  const paraAdmin = opts.para === 'admin';
+  if (!paraAdmin && (!process.env.RESEND_FROM_EMAIL || from.includes('resend.dev'))) return;
+  try {
+    const html = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;background:#080c10;border-radius:14px;overflow:hidden">
+        <div style="background:linear-gradient(135deg,#1d4ed8,#7c3aed);padding:24px">
+          <h1 style="margin:0;color:#fff;font-size:19px;font-weight:800">${escapeHtml(opts.titulo)}</h1>
+          <p style="margin:6px 0 0;color:#dbeafe;font-size:14px">Encomenda de parceiro nº ${opts.numero}</p>
+        </div>
+        <div style="padding:24px">
+          <p style="color:#cbd5e1;font-size:15px;margin:0;white-space:pre-wrap">${escapeHtml(opts.texto)}</p>
+          <p style="color:#64748b;font-size:12px;margin:18px 0 0">${paraAdmin ? 'Gere em pp3d.pt/admin/revendedores' : 'Acompanha em pp3d.pt/dashboard?tab=parceiro — PP3D'}</p>
+        </div>
+      </div>`;
+    await new Resend(key).emails.send({
+      from,
+      to: paraAdmin ? adminEmail : opts.para,
+      replyTo: opts.replyTo ?? (paraAdmin ? undefined : adminEmail),
+      subject: `[Parceiros] ${opts.titulo} — nº ${opts.numero}`,
+      html,
+    });
+  } catch (e) {
+    console.error('[loja-email] aviso parceiro:', e);
+  }
+}

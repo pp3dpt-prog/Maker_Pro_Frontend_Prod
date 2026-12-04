@@ -1,14 +1,14 @@
-// Encomenda de um Parceiro/Revendedor.
+// Encomenda ou pedido de proposta de um Parceiro/Revendedor.
 // Recalcula tudo no servidor (desconto do parceiro, código, portes) — nunca confia no browser.
-//   • Pronto pagamento → encomenda 'pendente' + sessão Stripe (o webhook 'loja' marca como paga).
-//   • A prazo (15/30/45/60 dias) → encomenda 'confirmado' com data de vencimento.
-import Stripe from 'stripe';
+//   acao 'encomendar':
+//     • pronto pagamento → 'pendente' + sessão Stripe (o webhook marca como paga → 'submetida')
+//     • a prazo (15/30/45/60 dias) → 'submetida'; o prazo conta a partir do envio
+//   acao 'proposta' (com mensagem): → 'proposta'; a pp3d responde no admin
+//   rascunho_id (opcional): o rascunho é apagado quando o pedido fica registado
 import { NextResponse } from 'next/server';
-import { contextoRevendedor, catalogoParceiro, portesParceiro, validarCodigo } from '@/lib/revendedores-server';
-import { calcularPedido, dataVencimento, prazoLabel, PRAZOS, type Prazo } from '@/lib/revendedores';
+import { contextoRevendedor, catalogoParceiro, portesParceiro, validarCodigo, sessaoPagamentoParceiro } from '@/lib/revendedores-server';
+import { calcularPedido, prazoLabel, PRAZOS, type Prazo, type Mensagem } from '@/lib/revendedores';
 import { notificarAdminEncomenda, confirmarClienteEncomenda } from '@/lib/loja-email';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 
 type ItemReq = { produto_id: string; variante_id?: string | null; quantidade?: number; notas?: string };
 
@@ -18,6 +18,8 @@ export async function POST(request: Request) {
   const { admin, rev } = ctx;
 
   const body = await request.json().catch(() => ({}));
+  const proposta = body.acao === 'proposta';
+  const mensagem = typeof body.mensagem === 'string' ? body.mensagem.trim().slice(0, 3000) : '';
   const itensReq: ItemReq[] = Array.isArray(body.itens) ? body.itens.slice(0, 200) : [];
   const prazo = String(body.prazo ?? '') as Prazo;
   const notasPedido = typeof body.notas === 'string' ? body.notas.trim().slice(0, 2000) : '';
@@ -31,6 +33,7 @@ export async function POST(request: Request) {
     telefone: String(m.telefone ?? '').trim().slice(0, 30),
   };
 
+  if (proposta && !mensagem) return NextResponse.json({ error: 'Escreve o que pretendes na proposta (revisão de preço, dúvida…).' }, { status: 400 });
   if (!(PRAZOS as readonly string[]).includes(prazo) || !rev.pagamentos.includes(prazo)) {
     return NextResponse.json({ error: 'Escolhe uma forma de pagamento disponível para a tua conta.' }, { status: 400 });
   }
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
   }
   if (!linhas.length) return NextResponse.json({ error: 'O pedido não tem peças válidas.' }, { status: 400 });
 
-  // ── Código (opcional) ──
+  // ── Código (opcional) — numa proposta só é consumido quando o parceiro aceitar ──
   const codigoReq = typeof body.codigo === 'string' ? body.codigo.trim().toUpperCase() : '';
   let codigo = null;
   if (codigoReq) {
@@ -65,36 +68,39 @@ export async function POST(request: Request) {
     rev.desconto_percent, codigo, prazo, portes,
   );
 
-  // Consumir um uso do código de forma atómica
-  if (codigo) {
+  if (codigo && !proposta) {
     const { data: ok } = await admin.rpc('usar_codigo_parceiro', { p_id: codigo.id });
     if (!ok) return NextResponse.json({ error: 'Este código acabou de esgotar.' }, { status: 400 });
   }
 
   const pronto = prazo === 'pronto';
   const semPagar = resumo.total_cents === 0;
-  const estado = pronto && !semPagar ? 'pendente' : 'confirmado';
+  const estado = proposta ? 'proposta' : pronto && !semPagar ? 'pendente' : 'submetida';
+  const agora = new Date().toISOString();
+  const mensagens: Mensagem[] = proposta ? [{ de: 'parceiro', texto: mensagem, em: agora }] : [];
 
   const { data: enc, error: encErr } = await admin.from('prod_loja_encomendas').insert({
     user_id: rev.user_id,
     revendedor_id: rev.user_id,
     estado,
+    estado_atualizado_em: agora,
     entrega: 'envio',
     total_cents: resumo.total_cents,
     portes_cents: resumo.portes_cents,
     metodo_pagamento: pronto ? 'stripe' : `prazo_${prazo}`,
     prazo_pagamento: prazo,
-    data_vencimento: dataVencimento(prazo),
     pvp_total_cents: resumo.pvp_total_cents,
     morada_envio: morada,
     nif: nif || null,
     notas: notasPedido || null,
     codigo_usado: codigo?.codigo ?? null,
     desconto_cents: resumo.desconto_codigo_cents,
+    mensagens,
+    pago_em: !proposta && semPagar ? agora : null,
   }).select('id, numero').single();
   if (encErr || !enc) {
     console.error('[parceiros/pedido] erro encomenda:', encErr);
-    return NextResponse.json({ error: 'Não foi possível criar a encomenda.' }, { status: 500 });
+    return NextResponse.json({ error: 'Não foi possível registar o pedido.' }, { status: 500 });
   }
 
   const { error: itErr } = await admin.from('prod_loja_encomenda_itens').insert(linhas.map((l, i) => ({
@@ -111,6 +117,11 @@ export async function POST(request: Request) {
   })));
   if (itErr) console.error('[parceiros/pedido] erro itens:', itErr);
 
+  // Rascunho usado → apagar
+  if (typeof body.rascunho_id === 'string' && body.rascunho_id) {
+    await admin.from('prod_parceiros_rascunhos').delete().eq('id', body.rascunho_id).eq('user_id', rev.user_id);
+  }
+
   const clienteNome = rev.nome_loja || morada.nome;
   const itensEmail = linhas.map((l, i) => ({
     nome: `${l.p.codigo} · ${l.p.nome}`, quantidade: l.qtd, label: l.v?.label ?? null,
@@ -118,48 +129,34 @@ export async function POST(request: Request) {
     personalizacao: l.notas ? { params: { Notas: l.notas } } : null,
   }));
 
-  // ── A prazo (ou nada a pagar): fica registada e notifica ──
-  if (!pronto || semPagar) {
+  // ── Proposta / a prazo / nada a pagar: fica registada e notifica ──
+  if (proposta || !pronto || semPagar) {
     await notificarAdminEncomenda({
       numero: enc.numero, tipo: 'revendedor', entrega: 'envio',
       clienteEmail: rev.email, clienteNome, telefone: morada.telefone || null, morada,
       codigo: codigo?.codigo ?? null, descontoCents: resumo.desconto_codigo_cents,
-      pagamentoTxt: `${prazoLabel(prazo)}${notasPedido ? ` · Notas: ${notasPedido}` : ''}`,
+      pagamentoTxt: proposta
+        ? `PEDIDO DE PROPOSTA (${prazoLabel(prazo)}) — ${mensagem}`
+        : `${prazoLabel(prazo)}${notasPedido ? ` · Notas: ${notasPedido}` : ''}`,
       totalCents: resumo.total_cents, itens: itensEmail,
     });
-    await confirmarClienteEncomenda({ numero: enc.numero, tipo: 'revendedor', clienteEmail: rev.email, clienteNome, totalCents: resumo.total_cents, itens: itensEmail });
-    return NextResponse.json({ ok: true, tipo: 'prazo', numero: enc.numero });
+    if (!proposta) {
+      await confirmarClienteEncomenda({ numero: enc.numero, tipo: 'revendedor', clienteEmail: rev.email, clienteNome, totalCents: resumo.total_cents, itens: itensEmail });
+    }
+    return NextResponse.json({ ok: true, tipo: proposta ? 'proposta' : 'prazo', numero: enc.numero });
   }
 
   // ── Pronto pagamento: Stripe ──
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://pp3d.pt';
-  const line_items: Stripe.Checkout.SessionCreateParams.LineItem[] = linhas
-    .map((l, i) => ({ l, unit: resumo.linhas[i].unit_cents }))
-    .filter(x => x.unit > 0)
-    .map(({ l, unit }) => ({
-      price_data: { currency: 'eur', unit_amount: unit, product_data: { name: `${l.p.codigo} · ${l.p.nome}${l.v ? ` (${l.v.label})` : ''}` } },
-      quantity: l.qtd,
-    }));
-  if (resumo.portes_cents > 0) {
-    line_items.push({ price_data: { currency: 'eur', unit_amount: resumo.portes_cents, product_data: { name: 'Portes de envio' } }, quantity: 1 });
-  }
-
   try {
-    const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      payment_method_types: ['card'],
-      line_items,
-      customer_email: rev.email,
-      client_reference_id: rev.user_id,
-      metadata: { tipo: 'loja', encomenda_id: enc.id, user_id: rev.user_id, nome_completo: clienteNome, nif: nif || '', codigo: codigo?.codigo ?? '' },
-      success_url: `${siteUrl}/checkout-loja/sucesso?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${siteUrl}/dashboard?tab=parceiro`,
-      locale: 'pt',
+    const s = await sessaoPagamentoParceiro({
+      encomendaId: enc.id, email: rev.email, userId: rev.user_id, nome: clienteNome, nif: nif || null, codigo: codigo?.codigo ?? null,
+      itens: linhas.map((l, i) => ({ nome: `${l.p.codigo} · ${l.p.nome}${l.v ? ` (${l.v.label})` : ''}`, unit_cents: resumo.linhas[i].unit_cents, quantidade: l.qtd })),
+      portes_cents: resumo.portes_cents,
     });
-    await admin.from('prod_loja_encomendas').update({ payment_ref: session.id }).eq('id', enc.id);
-    return NextResponse.json({ ok: true, tipo: 'pagamento', numero: enc.numero, url: session.url });
+    await admin.from('prod_loja_encomendas').update({ payment_ref: s.id }).eq('id', enc.id);
+    return NextResponse.json({ ok: true, tipo: 'pagamento', numero: enc.numero, url: s.url });
   } catch (e) {
     console.error('[parceiros/pedido] stripe:', e);
-    return NextResponse.json({ error: `A encomenda nº ${enc.numero} foi criada, mas não foi possível abrir o pagamento. Contacta a pp3d.` }, { status: 502 });
+    return NextResponse.json({ error: `A encomenda nº ${enc.numero} foi registada, mas não foi possível abrir o pagamento. Podes tentar de novo em "As minhas encomendas".` }, { status: 502 });
   }
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { s, eur } from '../loja/_ui';
 import ParceiroFicheiros from '@/components/ParceiroFicheiros';
+import EncomendasParceiros from '@/components/admin/revendedores/EncomendasParceiros';
 import { PRAZOS, prazoLabel } from '@/lib/revendedores';
 
 type Morada = { nome?: string; morada?: string; codigo_postal?: string; cidade?: string; telefone?: string };
@@ -17,6 +18,7 @@ type Codigo = {
 type ProdutoMin = { id: string; nome: string; codigo: string | null; slug: string; parceiros: boolean; parceiro_exclusivo_id: string | null };
 
 const ABAS = [
+  { id: 'encomendas', label: '📦 Encomendas' },
   { id: 'parceiros', label: '🤝 Parceiros' },
   { id: 'codigos', label: '🏷️ Códigos & campanhas' },
   { id: 'portes', label: '🚚 Portes' },
@@ -31,7 +33,11 @@ async function api(url: string, method: string, body?: unknown) {
 }
 
 export default function AdminRevendedoresPage() {
-  const [aba, setAba] = useState<typeof ABAS[number]['id']>('parceiros');
+  const [aba, setAba] = useState<typeof ABAS[number]['id']>('encomendas');
+  useEffect(() => {
+    const a = new URLSearchParams(window.location.search).get('aba');
+    if (a && ABAS.some(x => x.id === a)) setAba(a as typeof ABAS[number]['id']);
+  }, []);
   const [revs, setRevs] = useState<Rev[]>([]);
   const [portes, setPortes] = useState<{ portes_cents: number | null; parceiros_portes_cents: number | null; parceiros_portes_gratis_acima_cents: number | null } | null>(null);
   const [erro, setErro] = useState('');
@@ -50,7 +56,7 @@ export default function AdminRevendedoresPage() {
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 24, gap: 12, flexWrap: 'wrap' }}>
           <div>
             <h1 style={s.h1}>🤝 Parceiros / Revendedores</h1>
-            <p style={{ ...s.sub, margin: 0 }}>Condições de cada parceiro, campanhas exclusivas, portes e ficheiros partilhados.</p>
+            <p style={{ ...s.sub, margin: 0 }}>Encomendas e propostas, condições de cada parceiro, campanhas exclusivas, portes e ficheiros.</p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Link href="/admin" style={s.btnGhost}>← Admin</Link>
@@ -70,6 +76,7 @@ export default function AdminRevendedoresPage() {
 
         {erro && <p style={{ color: '#f87171', marginBottom: 16 }}>Erro: {erro} {/relation|column|does not exist/i.test(erro) && '— corre primeiro scripts/sql/revendedores_modulo.sql no Supabase.'}</p>}
 
+        {aba === 'encomendas' && <EncomendasParceiros />}
         {aba === 'parceiros' && <AbaParceiros revs={revs} onGuardado={carregar} />}
         {aba === 'codigos' && <AbaCodigos revs={revs} />}
         {aba === 'portes' && <AbaPortes portes={portes} onGuardado={carregar} />}
