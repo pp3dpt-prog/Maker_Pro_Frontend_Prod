@@ -145,7 +145,7 @@ export default function ParceirosPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
           <h1 style={s.h1}>Parceiros</h1>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link href="/admin/loja/parceiros/ficheiros" style={s.btnGhost}>📁 Ficheiros</Link>
+            <Link href="/admin/revendedores" style={s.btnGhost}>🤝 Revendedores</Link>
             <Link href="/admin/loja/parceiros/candidaturas" style={s.btnGhost}>Ver candidaturas</Link>
             <Link href="/admin/loja" style={s.btnGhost}>← Produtos</Link>
           </div>

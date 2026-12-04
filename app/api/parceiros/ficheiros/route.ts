@@ -1,8 +1,9 @@
 // Ficheiros partilhados com Parceiros/Revendedores.
+// Só o admin carrega ficheiros (catálogos, fotos…); o parceiro vê e descarrega os seus.
 //   GET    ?parceiro_id=…           → lista (parceiro: os seus + os enviados a todos; admin: tudo ou filtrado)
-//   POST   { acao: 'preparar', nome, tamanho, parceiro_id? }  → URL de upload assinado (o browser envia direto ao Storage)
-//   POST   { acao: 'confirmar', path, nome, tamanho, tipo_mime, descricao?, parceiro_id? } → regista o ficheiro
-//   DELETE ?id=…                    → apaga (quem enviou, ou o admin)
+//   POST   { acao: 'preparar', nome, tamanho, parceiro_id? }  → URL de upload assinado (admin)
+//   POST   { acao: 'confirmar', path, nome, tamanho, tipo_mime, descricao?, parceiro_id? } → regista o ficheiro (admin)
+//   DELETE ?id=…                    → apaga (admin)
 // Os ficheiros passam direto do browser para o Supabase para não bater no limite de ~4,5 MB da Vercel.
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
@@ -49,22 +50,19 @@ export async function POST(request: Request) {
   const ctx = await contextoParceiro();
   if (!ctx.ok) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
+  if (!ctx.isAdmin) return NextResponse.json({ error: 'Só a pp3d pode carregar ficheiros.' }, { status: 403 });
+
   const body = await request.json().catch(() => ({}));
   const nome = String(body.nome ?? '').trim().slice(0, 200);
   const tamanho = Number(body.tamanho);
 
-  // Destinatário: o parceiro envia sempre para a sua própria pasta; o admin escolhe (null = todos)
-  let parceiroId: string | null;
-  if (ctx.isAdmin && !ctx.isParceiro) {
-    parceiroId = body.parceiro_id && UUID_RE.test(body.parceiro_id) ? body.parceiro_id : null;
-    if (parceiroId) {
-      const { data: p } = await ctx.admin.from('prod_perfis').select('tipo_utilizador').eq('id', parceiroId).maybeSingle();
-      if (p?.tipo_utilizador !== 'revendedor') return NextResponse.json({ error: 'Esse utilizador não é parceiro.' }, { status: 400 });
-    }
-  } else {
-    parceiroId = ctx.userId;
+  // Destinatário: um parceiro, ou null = todos os parceiros
+  const parceiroId: string | null = body.parceiro_id && UUID_RE.test(body.parceiro_id) ? body.parceiro_id : null;
+  if (parceiroId) {
+    const { data: p } = await ctx.admin.from('prod_perfis').select('tipo_utilizador').eq('id', parceiroId).maybeSingle();
+    if (p?.tipo_utilizador !== 'revendedor') return NextResponse.json({ error: 'Esse utilizador não é parceiro.' }, { status: 400 });
   }
-  const origem = ctx.isAdmin && !ctx.isParceiro ? 'admin' : 'parceiro';
+  const origem = 'admin';
 
   if (!nome) return NextResponse.json({ error: 'Falta o nome do ficheiro.' }, { status: 400 });
   if (!EXTENSOES_PARCEIROS.includes(extensaoDe(nome))) {
@@ -127,9 +125,7 @@ export async function DELETE(request: Request) {
 
   const { data: f } = await ctx.admin.from('prod_parceiros_ficheiros').select('id, path, enviado_por').eq('id', id).maybeSingle();
   if (!f) return NextResponse.json({ error: 'Ficheiro não encontrado.' }, { status: 404 });
-  if (!ctx.isAdmin && f.enviado_por !== ctx.userId) {
-    return NextResponse.json({ error: 'Só podes apagar ficheiros que enviaste.' }, { status: 403 });
-  }
+  if (!ctx.isAdmin) return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
 
   await ctx.admin.storage.from(BUCKET_PARCEIROS).remove([f.path]);
   const { error } = await ctx.admin.from('prod_parceiros_ficheiros').delete().eq('id', id);

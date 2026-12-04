@@ -1,0 +1,327 @@
+'use client';
+// Painel do Parceiro/Revendedor: catálogo, pedido por código ou a partir do catálogo,
+// notas de personalização por peça, custo/PVP/lucro em tempo real, portes, código de campanha
+// e prazo de pagamento. Pronto pagamento → segue para o Stripe no fim.
+import { useEffect, useMemo, useState } from 'react';
+import ParceiroFicheiros from '@/components/ParceiroFicheiros';
+import { eur } from '@/lib/loja';
+import { calcularPedido, prazoLabel, type CodigoParceiro, type PortesParceiro, type Prazo } from '@/lib/revendedores';
+
+type Variante = { id: string; label: string; pvp_cents: number; cor_hex: string | null };
+type Produto = {
+  id: string; codigo: string; nome: string; slug: string; descricao: string | null; pvp_cents: number;
+  imagem: string | null; exclusivo: boolean; permite_personalizar: boolean; stock: number | null;
+  sob_encomenda: boolean; variantes: Variante[];
+};
+type Revendedor = {
+  nome_loja: string | null; desconto_percent: number; pagamentos: Prazo[];
+  morada: { nome?: string; morada?: string; codigo_postal?: string; cidade?: string; telefone?: string } | null;
+  nif: string | null;
+};
+type Linha = { key: string; produto_id: string; variante_id: string | null; quantidade: number; notas: string };
+
+const c = {
+  card: { padding: 22, background: '#1e293b', borderRadius: 16, border: '1px solid #334155', marginBottom: 20 } as const,
+  input: { width: '100%', background: '#0f172a', border: '1px solid #334155', borderRadius: 8, padding: '9px 11px', color: '#f1f5f9', fontSize: 14, fontFamily: 'inherit', boxSizing: 'border-box' } as const,
+  btn: { padding: '10px 18px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' } as const,
+  ghost: { padding: '7px 12px', background: 'transparent', color: '#94a3b8', border: '1px solid #334155', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' } as const,
+  h3: { margin: '0 0 14px', fontSize: 16 } as const,
+  muted: { color: '#8a96aa', fontSize: 13 } as const,
+};
+
+let seq = 0;
+const novaKey = () => `l${Date.now()}_${seq++}`;
+
+export default function PainelParceiro() {
+  const [rev, setRev] = useState<Revendedor | null>(null);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [portes, setPortes] = useState<PortesParceiro>({ portes_cents: 0, gratis_acima_cents: 5000 });
+  const [erroCarregar, setErroCarregar] = useState('');
+  const [aCarregar, setACarregar] = useState(true);
+
+  const [linhas, setLinhas] = useState<Linha[]>([]);
+  const [pesquisa, setPesquisa] = useState('');
+  const [codigoPeca, setCodigoPeca] = useState('');
+  const [msgCodigoPeca, setMsgCodigoPeca] = useState('');
+
+  const [codigoTxt, setCodigoTxt] = useState('');
+  const [codigo, setCodigo] = useState<CodigoParceiro | null>(null);
+  const [msgCodigo, setMsgCodigo] = useState('');
+
+  const [prazo, setPrazo] = useState<Prazo | null>(null);
+  const [morada, setMorada] = useState({ nome: '', morada: '', codigo_postal: '', cidade: '', telefone: '' });
+  const [nif, setNif] = useState('');
+  const [notas, setNotas] = useState('');
+  const [aEnviar, setAEnviar] = useState(false);
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      const res = await fetch('/api/parceiros/catalogo');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setErroCarregar(json.error || 'Não foi possível carregar o catálogo.'); setACarregar(false); return; }
+      setRev(json.revendedor); setProdutos(json.produtos); setPortes(json.portes);
+      setPrazo(json.revendedor.pagamentos[0] ?? null);
+      const m = json.revendedor.morada ?? {};
+      setMorada({ nome: m.nome ?? json.revendedor.nome_loja ?? '', morada: m.morada ?? '', codigo_postal: m.codigo_postal ?? '', cidade: m.cidade ?? '', telefone: m.telefone ?? '' });
+      setNif(json.revendedor.nif ?? '');
+      setACarregar(false);
+    })();
+  }, []);
+
+  const porId = useMemo(() => Object.fromEntries(produtos.map(p => [p.id, p])), [produtos]);
+  const pvpDe = (l: Linha) => {
+    const p = porId[l.produto_id];
+    return (l.variante_id && p?.variantes.find(v => v.id === l.variante_id)?.pvp_cents) || p?.pvp_cents || 0;
+  };
+
+  const resumo = useMemo(() => calcularPedido(
+    linhas.map(l => ({ produto_id: l.produto_id, pvp_cents: pvpDe(l), quantidade: l.quantidade })),
+    rev?.desconto_percent ?? 0, codigo, prazo, portes,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [linhas, rev, codigo, prazo, portes, porId]);
+
+  function adicionar(p: Produto) {
+    setLinhas(prev => [...prev, { key: novaKey(), produto_id: p.id, variante_id: p.variantes[0]?.id ?? null, quantidade: 1, notas: '' }]);
+    setSucesso('');
+  }
+
+  function adicionarPorCodigo() {
+    const cod = codigoPeca.trim().toUpperCase();
+    if (!cod) return;
+    const p = produtos.find(x => x.codigo === cod);
+    if (!p) { setMsgCodigoPeca(`Não há nenhuma peça com o código "${cod}" no teu catálogo.`); return; }
+    adicionar(p); setCodigoPeca(''); setMsgCodigoPeca(`Adicionado: ${p.nome}`);
+  }
+
+  function alterar(key: string, patch: Partial<Linha>) {
+    setLinhas(prev => prev.map(l => l.key === key ? { ...l, ...patch } : l));
+  }
+
+  async function aplicarCodigo() {
+    setMsgCodigo('');
+    if (!codigoTxt.trim()) { setCodigo(null); return; }
+    const res = await fetch('/api/parceiros/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo: codigoTxt }) });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) { setCodigo(json.codigo); setMsgCodigo(json.codigo.descricao || 'Código aplicado.'); }
+    else { setCodigo(null); setMsgCodigo(json.error || 'Código inválido.'); }
+  }
+
+  async function encomendar() {
+    setErro(''); setSucesso('');
+    if (!linhas.length) { setErro('Adiciona pelo menos uma peça.'); return; }
+    if (!prazo) { setErro('Escolhe a forma de pagamento.'); return; }
+    if (!morada.nome || !morada.morada || !morada.codigo_postal || !morada.cidade) { setErro('Preenche a morada de envio.'); return; }
+    setAEnviar(true);
+    try {
+      const res = await fetch('/api/parceiros/pedido', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itens: linhas.map(l => ({ produto_id: l.produto_id, variante_id: l.variante_id, quantidade: l.quantidade, notas: l.notas })),
+          codigo: codigo?.codigo ?? '', prazo, morada, nif, notas,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Não foi possível enviar a encomenda.');
+      if (json.tipo === 'pagamento' && json.url) { window.location.href = json.url; return; }
+      setSucesso(`Encomenda nº ${json.numero} registada (${prazoLabel(prazo)}). Podes acompanhá-la no separador Encomendas.`);
+      setLinhas([]); setCodigo(null); setCodigoTxt(''); setMsgCodigo(''); setNotas('');
+    } catch (e: any) {
+      setErro(e.message);
+    }
+    setAEnviar(false);
+  }
+
+  if (aCarregar) return <p style={c.muted}>A carregar o catálogo…</p>;
+  if (erroCarregar) return (
+    <div>
+      <div style={{ ...c.card, borderColor: '#713f12' }}><p style={{ margin: 0, color: '#fde68a' }}>{erroCarregar}</p></div>
+      <ParceiroFicheiros modo="parceiro" />
+    </div>
+  );
+
+  const q = pesquisa.trim().toLowerCase();
+  const visiveis = produtos.filter(p => !q || p.nome.toLowerCase().includes(q) || p.codigo.toLowerCase().includes(q));
+
+  return (
+    <div>
+      {/* Condições */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 20 }}>
+        <Info titulo="O TEU DESCONTO" valor={`${rev!.desconto_percent}% sobre o PVP`} cor="#4ade80" />
+        <Info titulo="PAGAMENTO" valor={rev!.pagamentos.map(prazoLabel).join(' · ')} cor="#60a5fa" />
+        <Info titulo="PORTES" valor={portes.gratis_acima_cents != null ? `Grátis a pronto ou acima de ${eur(portes.gratis_acima_cents)}` : 'Grátis a pronto pagamento'} cor="#a78bfa" />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 320px', gap: 20, alignItems: 'start' }}>
+        <div>
+          {/* Adicionar por código */}
+          <div style={c.card}>
+            <h3 style={c.h3}>➕ Adicionar por código do catálogo</h3>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input value={codigoPeca} onChange={e => setCodigoPeca(e.target.value)} onKeyDown={e => e.key === 'Enter' && adicionarPorCodigo()}
+                placeholder="Ex.: PP-001" style={{ ...c.input, textTransform: 'uppercase' }} />
+              <button onClick={adicionarPorCodigo} style={c.btn}>Adicionar</button>
+            </div>
+            {msgCodigoPeca && <p style={{ ...c.muted, margin: '8px 0 0' }}>{msgCodigoPeca}</p>}
+          </div>
+
+          {/* Pedido */}
+          <div style={c.card}>
+            <h3 style={c.h3}>🧾 O teu pedido</h3>
+            {!linhas.length && <p style={{ ...c.muted, margin: 0 }}>Ainda sem peças. Adiciona pelo código ou escolhe no catálogo abaixo.</p>}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {linhas.map((l, i) => {
+                const p = porId[l.produto_id];
+                const r = resumo.linhas[i];
+                if (!p) return null;
+                return (
+                  <div key={l.key} style={{ padding: 14, background: '#0f172a', borderRadius: 12, border: '1px solid #1e293b' }}>
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                      {p.imagem && <img src={p.imagem} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8 }} />}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11, color: '#60a5fa', fontWeight: 700 }}>{p.codigo}{p.exclusivo && ' · ⭐ Exclusivo'}</div>
+                        <div style={{ fontWeight: 700 }}>{p.nome}</div>
+                        <div style={{ ...c.muted, marginTop: 2 }}>
+                          PVP {eur(pvpDe(l))} · tu pagas <strong style={{ color: '#f1f5f9' }}>{eur(r?.unit_cents)}</strong>/un.
+                          {r?.codigo_aplicado && codigo?.ambito === 'produto' && <span style={{ color: '#fbbf24' }}> · código aplicado</span>}
+                        </div>
+                      </div>
+                      <button onClick={() => setLinhas(prev => prev.filter(x => x.key !== l.key))} style={{ ...c.ghost, color: '#f87171', borderColor: '#451a1a' }}>✕</button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: p.variantes.length ? '90px 1fr' : '90px', gap: 8, marginTop: 10 }}>
+                      <input type="number" min={1} max={1000} value={l.quantidade}
+                        onChange={e => alterar(l.key, { quantidade: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })} style={c.input} title="Quantidade" />
+                      {p.variantes.length > 0 && (
+                        <select value={l.variante_id ?? ''} onChange={e => alterar(l.key, { variante_id: e.target.value || null })} style={c.input}>
+                          {p.variantes.map(v => <option key={v.id} value={v.id}>{v.label}{v.pvp_cents !== p.pvp_cents ? ` — PVP ${eur(v.pvp_cents)}` : ''}</option>)}
+                        </select>
+                      )}
+                    </div>
+                    <textarea value={l.notas} onChange={e => alterar(l.key, { notas: e.target.value })} maxLength={1000} rows={2}
+                      placeholder="Notas de personalização: cores, nomes, texto, o que for possível personalizar…"
+                      style={{ ...c.input, marginTop: 8, resize: 'vertical' }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 13 }}>
+                      <span style={{ color: '#94a3b8' }}>Custo {eur(r?.total_cents)} · PVP {eur(r?.pvp_total_cents)}</span>
+                      <span style={{ color: (r?.lucro_cents ?? 0) >= 0 ? '#4ade80' : '#f87171', fontWeight: 700 }}>Lucro {eur(r?.lucro_cents)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Catálogo */}
+          <div style={c.card}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+              <h3 style={{ ...c.h3, margin: 0 }}>📚 Catálogo ({produtos.length})</h3>
+              <input value={pesquisa} onChange={e => setPesquisa(e.target.value)} placeholder="Procurar por nome ou código" style={{ ...c.input, maxWidth: 260 }} />
+            </div>
+            {!produtos.length && <p style={{ ...c.muted, margin: 0 }}>Ainda não há peças disponíveis no teu catálogo.</p>}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 12 }}>
+              {visiveis.map(p => (
+                <div key={p.id} style={{ background: '#0f172a', borderRadius: 12, border: `1px solid ${p.exclusivo ? '#854d0e' : '#1e293b'}`, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ aspectRatio: '1', background: '#111827' }}>
+                    {p.imagem && <img src={p.imagem} alt={p.nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                  </div>
+                  <div style={{ padding: 10, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: 11, color: '#60a5fa', fontWeight: 700 }}>{p.codigo}{p.exclusivo && ' · ⭐ Exclusivo'}</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>{p.nome}</div>
+                    <div style={{ fontSize: 12, color: '#94a3b8' }}>PVP {eur(p.pvp_cents)}</div>
+                    <div style={{ fontSize: 13, color: '#4ade80', fontWeight: 700 }}>
+                      Tu pagas {eur(Math.round(p.pvp_cents * (1 - (rev!.desconto_percent || 0) / 100)))}
+                    </div>
+                    <button onClick={() => adicionar(p)} style={{ ...c.btn, padding: '7px 10px', marginTop: 4 }}>Adicionar</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <ParceiroFicheiros modo="parceiro" />
+        </div>
+
+        {/* Resumo */}
+        <div style={{ position: 'sticky', top: 20 }}>
+          <div style={c.card}>
+            <h3 style={c.h3}>💶 Resumo</h3>
+            <Linha2 l="PVP recomendado total" v={eur(resumo.pvp_total_cents)} />
+            <Linha2 l={`Peças (−${rev!.desconto_percent}%)`} v={eur(resumo.subtotal_sem_codigo_cents)} />
+            {resumo.desconto_codigo_cents > 0 && <Linha2 l={`Código ${codigo?.codigo}`} v={`−${eur(resumo.desconto_codigo_cents)}`} cor="#fbbf24" />}
+            <Linha2 l="Portes" v={resumo.portes_cents ? eur(resumo.portes_cents) : linhas.length ? 'Grátis' : '—'} cor={resumo.portes_cents ? undefined : '#4ade80'} />
+            {resumo.falta_para_portes_gratis_cents != null && resumo.falta_para_portes_gratis_cents > 0 && (
+              <p style={{ fontSize: 12, color: '#93c5fd', margin: '4px 0 8px' }}>
+                Faltam {eur(resumo.falta_para_portes_gratis_cents)} para portes grátis{rev!.pagamentos.includes('pronto') ? ' (ou escolhe pronto pagamento)' : ''}.
+              </p>
+            )}
+            <div style={{ borderTop: '1px solid #334155', margin: '10px 0' }} />
+            <Linha2 l="Vais gastar" v={eur(resumo.total_cents)} forte />
+            <Linha2 l="Lucro com o PVP recomendado" v={eur(resumo.lucro_cents)} forte cor={resumo.lucro_cents >= 0 ? '#4ade80' : '#f87171'} />
+            <Linha2 l="Margem sobre o PVP" v={`${resumo.margem_percent}%`} />
+
+            <div style={{ marginTop: 16 }}>
+              <label style={lbl}>Código de campanha</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={codigoTxt} onChange={e => setCodigoTxt(e.target.value)} onKeyDown={e => e.key === 'Enter' && aplicarCodigo()} style={{ ...c.input, textTransform: 'uppercase' }} />
+                <button onClick={aplicarCodigo} style={c.ghost}>Aplicar</button>
+              </div>
+              {msgCodigo && <p style={{ fontSize: 12, color: codigo ? '#fbbf24' : '#f87171', margin: '6px 0 0' }}>{msgCodigo}</p>}
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <label style={lbl}>Pagamento</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {rev!.pagamentos.map(p => (
+                  <button key={p} onClick={() => setPrazo(p)}
+                    style={{ ...c.ghost, background: prazo === p ? '#1d4ed8' : 'transparent', color: prazo === p ? '#fff' : '#94a3b8', borderColor: prazo === p ? '#1d4ed8' : '#334155' }}>
+                    {prazoLabel(p)}
+                  </button>
+                ))}
+              </div>
+              {prazo === 'pronto' && <p style={{ fontSize: 12, color: '#8a96aa', margin: '6px 0 0' }}>Portes grátis. No fim és encaminhado para o pagamento.</p>}
+            </div>
+
+            <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={lbl}>Envio</label>
+              <input placeholder="Nome / loja" value={morada.nome} onChange={e => setMorada({ ...morada, nome: e.target.value })} style={c.input} />
+              <input placeholder="Morada" value={morada.morada} onChange={e => setMorada({ ...morada, morada: e.target.value })} style={c.input} />
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 6 }}>
+                <input placeholder="Cód. postal" value={morada.codigo_postal} onChange={e => setMorada({ ...morada, codigo_postal: e.target.value })} style={c.input} />
+                <input placeholder="Cidade" value={morada.cidade} onChange={e => setMorada({ ...morada, cidade: e.target.value })} style={c.input} />
+              </div>
+              <input placeholder="Telefone" value={morada.telefone} onChange={e => setMorada({ ...morada, telefone: e.target.value })} style={c.input} />
+              <input placeholder="NIF" value={nif} onChange={e => setNif(e.target.value)} style={c.input} />
+              <textarea placeholder="Notas para a pp3d (opcional)" value={notas} onChange={e => setNotas(e.target.value)} rows={2} maxLength={2000} style={{ ...c.input, resize: 'vertical' }} />
+            </div>
+
+            {erro && <p style={{ color: '#f87171', fontSize: 13, margin: '12px 0 0' }}>{erro}</p>}
+            {sucesso && <p style={{ color: '#4ade80', fontSize: 13, margin: '12px 0 0' }}>{sucesso}</p>}
+            <button onClick={encomendar} disabled={aEnviar || !linhas.length}
+              style={{ ...c.btn, width: '100%', marginTop: 14, padding: 13, opacity: aEnviar || !linhas.length ? 0.6 : 1 }}>
+              {aEnviar ? 'A enviar…' : prazo === 'pronto' ? `Encomendar e pagar ${eur(resumo.total_cents)}` : `Encomendar (${prazoLabel(prazo)})`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const lbl = { display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#8a96aa', marginBottom: 6 } as const;
+
+function Info({ titulo, valor, cor }: { titulo: string; valor: string; cor: string }) {
+  return (
+    <div style={{ padding: 16, background: '#1e293b', borderRadius: 14, border: '1px solid #334155' }}>
+      <div style={{ fontSize: 10, color: '#8a96aa', fontWeight: 700, letterSpacing: '0.08em' }}>{titulo}</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: cor, marginTop: 6 }}>{valor}</div>
+    </div>
+  );
+}
+
+function Linha2({ l, v, cor, forte }: { l: string; v: string; cor?: string; forte?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: forte ? 15 : 13, fontWeight: forte ? 800 : 500, color: cor ?? (forte ? '#f1f5f9' : '#cbd5e1'), padding: '3px 0' }}>
+      <span style={{ color: forte ? '#f1f5f9' : '#94a3b8' }}>{l}</span><span>{v}</span>
+    </div>
+  );
+}

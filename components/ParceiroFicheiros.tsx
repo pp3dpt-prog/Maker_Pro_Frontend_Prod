@@ -1,6 +1,6 @@
 'use client';
-// Ficheiros partilhados entre a pp3d e os Parceiros/Revendedores.
-// Usado no painel do parceiro (/dashboard) e no admin (/admin/loja/parceiros/ficheiros).
+// Ficheiros que a pp3d partilha com os Parceiros/Revendedores (catálogos, fotos, tabelas…).
+// Admin: carrega e gere. Parceiro (painel /dashboard): só vê e descarrega.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -112,7 +112,6 @@ export default function ParceiroFicheiros({ modo }: { modo: 'parceiro' | 'admin'
   }
 
   const emailDe = (id: string | null) => parceiros.find(p => p.id === id)?.email ?? 'parceiro';
-  const enviados = ficheiros.filter(f => f.origem === 'parceiro');
   const daPp3d = ficheiros.filter(f => f.origem === 'admin');
 
   function Lista({ itens, vazio }: { itens: Ficheiro[]; vazio: string }) {
@@ -126,14 +125,12 @@ export default function ParceiroFicheiros({ modo }: { modo: 'parceiro' | 'admin'
               <div style={{ fontWeight: 700, fontSize: 14, color: '#f1f5f9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nome}</div>
               <div style={{ fontSize: 12, color: '#8a96aa' }}>
                 {new Date(f.created_at).toLocaleDateString('pt-PT')} · {tamanhoTexto(f.tamanho)}
-                {modo === 'admin' && (f.origem === 'parceiro'
-                  ? ` · de ${emailDe(f.parceiro_id)}`
-                  : ` · para ${f.parceiro_id ? emailDe(f.parceiro_id) : 'todos os parceiros'}`)}
+                {modo === 'admin' && ` · para ${f.parceiro_id ? emailDe(f.parceiro_id) : 'todos os parceiros'}`}
               </div>
               {f.descricao && <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 4 }}>{f.descricao}</div>}
             </div>
             <a href={`/api/parceiros/ficheiros/download?id=${f.id}`} style={c.ghost}>⬇ Descarregar</a>
-            {(modo === 'admin' || f.enviado_por === userId) && (
+            {modo === 'admin' && (
               <button onClick={() => apagar(f)} style={{ ...c.ghost, color: '#f87171', borderColor: '#451a1a' }}>Apagar</button>
             )}
           </div>
@@ -144,15 +141,13 @@ export default function ParceiroFicheiros({ modo }: { modo: 'parceiro' | 'admin'
 
   return (
     <div>
-      {/* Envio */}
-      <div style={c.card}>
+      {/* Envio (só admin) */}
+      {modo === 'admin' && <div style={c.card}>
         <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>
-          {modo === 'admin' ? '📤 Enviar ficheiros para parceiros' : '📤 Enviar ficheiros à pp3d'}
+          📤 Enviar ficheiros para parceiros
         </h3>
         <p style={{ margin: '0 0 16px', color: '#94a3b8', fontSize: 13 }}>
-          {modo === 'admin'
-            ? 'Catálogos, tabelas de preços, fotos de produto, material de montra… Escolhe um parceiro ou envia para todos.'
-            : 'Logótipos, imagens, PDFs, modelos 3D ou outros ficheiros para as tuas encomendas e propostas. Máx. 50 MB por ficheiro.'}
+          Catálogos, tabelas de preços, fotos de produto, material de montra… Escolhe um parceiro ou envia para todos. Máx. 50 MB por ficheiro.
         </p>
 
         {modo === 'admin' && (
@@ -179,29 +174,24 @@ export default function ParceiroFicheiros({ modo }: { modo: 'parceiro' | 'admin'
         </div>
         <input ref={inputRef} type="file" multiple accept={ACEITES} hidden onChange={e => enviar(e.target.files)} />
         {erro && <p style={{ color: '#f87171', fontSize: 13, margin: '12px 0 0' }}>{erro}</p>}
-      </div>
+      </div>}
 
       {modo === 'admin' && (
         <div style={{ marginBottom: 16, maxWidth: 360 }}>
           <select value={filtro} onChange={e => setFiltro(e.target.value)} style={c.input}>
-            <option value="">Ver ficheiros de todos os parceiros</option>
+            <option value="">Ver todos os ficheiros</option>
             <option value="todos">Só os enviados a todos</option>
             {parceiros.map(p => <option key={p.id} value={p.id}>{p.email}</option>)}
           </select>
         </div>
       )}
 
+      {modo === 'parceiro' && erro && <p style={{ color: '#f87171', fontSize: 13 }}>{erro}</p>}
       {aCarregar ? <p style={{ color: '#8a96aa' }}>A carregar…</p> : (
-        <>
-          <div style={c.card}>
-            <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>{modo === 'admin' ? '📥 Recebidos dos parceiros' : '📁 Enviados por ti'}</h3>
-            <Lista itens={enviados} vazio="Ainda não há ficheiros." />
-          </div>
-          <div style={c.card}>
-            <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>{modo === 'admin' ? '📁 Enviados pela pp3d' : '📥 Da pp3d para ti'}</h3>
-            <Lista itens={daPp3d} vazio={modo === 'admin' ? 'Ainda não enviaste ficheiros.' : 'A pp3d ainda não partilhou ficheiros contigo.'} />
-          </div>
-        </>
+        <div style={c.card}>
+          <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>{modo === 'admin' ? '📁 Ficheiros partilhados' : '📥 Ficheiros da pp3d'}</h3>
+          <Lista itens={daPp3d} vazio={modo === 'admin' ? 'Ainda não enviaste ficheiros.' : 'A pp3d ainda não partilhou ficheiros contigo.'} />
+        </div>
       )}
     </div>
   );
