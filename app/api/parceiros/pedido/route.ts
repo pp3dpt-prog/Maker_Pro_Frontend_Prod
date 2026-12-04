@@ -10,7 +10,16 @@ import { contextoRevendedor, catalogoParceiro, portesParceiro, validarCodigo } f
 import { calcularPedido, prazoLabel, PRAZOS, type Prazo, type Mensagem } from '@/lib/revendedores';
 import { notificarAdminEncomenda, confirmarClienteEncomenda } from '@/lib/loja-email';
 
-type ItemReq = { produto_id: string; variante_id?: string | null; quantidade?: number; notas?: string };
+type ItemReq = { produto_id: string; variante_id?: string | null; quantidade?: number; notas?: string; textos?: string[] };
+
+// Personalização guardada na linha: textos por unidade (lista) + notas; "params" é o que os emails mostram
+function personalizacaoLinha(l: { p: { texto_label: string }; textos: string[]; notas: string }) {
+  if (!l.textos.length && !l.notas) return null;
+  const params: Record<string, string> = {};
+  if (l.textos.length) params[`${l.p.texto_label}s (${l.textos.length})`] = l.textos.join(' · ');
+  if (l.notas) params.Notas = l.notas;
+  return { ...(l.textos.length ? { textos: l.textos, texto_label: l.p.texto_label } : {}), params };
+}
 
 export async function POST(request: Request) {
   const ctx = await contextoRevendedor();
@@ -49,8 +58,17 @@ export async function POST(request: Request) {
     if (!p) continue;
     const v = it.variante_id ? p.variantes.find(x => x.id === it.variante_id) ?? null : null;
     if (it.variante_id && !v) continue;
-    const qtd = Math.min(1000, Math.max(1, Math.floor(Number(it.quantidade) || 1)));
-    linhas.push({ p, v, qtd, notas: typeof it.notas === 'string' ? it.notas.trim().slice(0, 1000) : '' });
+    let qtd = Math.min(1000, Math.max(1, Math.floor(Number(it.quantidade) || 1)));
+    // Produtos com texto por unidade (ex.: nomes): a quantidade é o número de textos
+    let textos: string[] = [];
+    if (p.textos_por_unidade) {
+      textos = (Array.isArray(it.textos) ? it.textos : []).map(x => String(x ?? '').trim()).filter(Boolean).slice(0, 1000);
+      if (!textos.length) return NextResponse.json({ error: `Indica pelo menos um ${p.texto_label.toLowerCase()} para "${p.nome}".` }, { status: 400 });
+      const longo = p.texto_max ? textos.find(x => x.length > p.texto_max!) : undefined;
+      if (longo) return NextResponse.json({ error: `"${longo}" tem mais de ${p.texto_max} caracteres (${p.nome}).` }, { status: 400 });
+      qtd = textos.length;
+    }
+    linhas.push({ p, v, qtd, textos, notas: typeof it.notas === 'string' ? it.notas.trim().slice(0, 1000) : '' });
   }
   if (!linhas.length) return NextResponse.json({ error: 'O pedido não tem peças válidas.' }, { status: 400 });
 
@@ -113,7 +131,7 @@ export async function POST(request: Request) {
     pvp_cents: l.v?.pvp_cents ?? l.p.pvp_cents,
     quantidade: l.qtd,
     notas: l.notas || null,
-    personalizacao: l.notas ? { params: { Notas: l.notas } } : null,
+    personalizacao: personalizacaoLinha(l),
   })));
   if (itErr) console.error('[parceiros/pedido] erro itens:', itErr);
 
@@ -126,7 +144,7 @@ export async function POST(request: Request) {
   const itensEmail = linhas.map((l, i) => ({
     nome: `${l.p.codigo} · ${l.p.nome}`, quantidade: l.qtd, label: l.v?.label ?? null,
     preco_cents: resumo.linhas[i].unit_cents,
-    personalizacao: l.notas ? { params: { Notas: l.notas } } : null,
+    personalizacao: personalizacaoLinha(l),
   }));
 
   // ── Proposta / a prazo / nada a pagar: fica registada e notifica ──

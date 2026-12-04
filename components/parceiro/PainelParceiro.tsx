@@ -16,13 +16,17 @@ type Produto = {
   id: string; codigo: string; nome: string; slug: string; descricao: string | null; pvp_cents: number;
   imagem: string | null; exclusivo: boolean; permite_personalizar: boolean; stock: number | null;
   sob_encomenda: boolean; variantes: Variante[];
+  textos_por_unidade: boolean; texto_label: string; texto_max: number | null;
 };
 type Revendedor = {
   nome_loja: string | null; desconto_percent: number; pagamentos: Prazo[];
   morada: { nome?: string; morada?: string; codigo_postal?: string; cidade?: string; telefone?: string } | null;
   nif: string | null;
 };
-type Linha = { key: string; produto_id: string; variante_id: string | null; quantidade: number; notas: string };
+type Linha = { key: string; produto_id: string; variante_id: string | null; quantidade: number; notas: string; textos?: string };
+
+// Lista "um por linha" → textos (ignora linhas vazias)
+const listaTextos = (raw?: string) => (raw ?? '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 type Rascunho = { id: string; nome: string; updated_at: string; dados: { linhas?: Omit<Linha, 'key'>[]; codigo?: string; prazo?: Prazo; morada?: Record<string, string>; nif?: string; notas?: string } };
 type Aba = 'nova' | 'rascunhos' | 'encomendas' | 'ficheiros';
 
@@ -152,7 +156,7 @@ export default function PainelParceiro() {
   ), [linhas, rev, codigo, prazo, portes, porId]);
 
   function adicionar(p: Produto) {
-    setLinhas(prev => [...prev, { key: novaKey(), produto_id: p.id, variante_id: p.variantes[0]?.id ?? null, quantidade: 1, notas: '' }]);
+    setLinhas(prev => [...prev, { key: novaKey(), produto_id: p.id, variante_id: p.variantes[0]?.id ?? null, quantidade: 1, notas: '', ...(p.textos_por_unidade ? { textos: '' } : {}) }]);
     setSucesso('');
   }
 
@@ -183,6 +187,14 @@ export default function PainelParceiro() {
     if (!linhas.length) { setErro('Adiciona pelo menos uma peça.'); return; }
     if (!prazo) { setErro('Escolhe a forma de pagamento.'); return; }
     if (!morada.nome || !morada.morada || !morada.codigo_postal || !morada.cidade) { setErro('Preenche a morada de envio.'); return; }
+    for (const l of linhas) {
+      const p = porId[l.produto_id];
+      if (!p?.textos_por_unidade) continue;
+      const lista = listaTextos(l.textos);
+      if (!lista.length) { setErro(`Escreve os ${p.texto_label.toLowerCase()}s de "${p.nome}" (um por linha).`); return; }
+      const longo = p.texto_max ? lista.find(x => x.length > p.texto_max!) : undefined;
+      if (longo) { setErro(`"${longo}" tem mais de ${p.texto_max} caracteres (${p.nome}).`); return; }
+    }
     if (acao === 'proposta' && !mensagemProposta.trim()) { setErro('Escreve o que pretendes: revisão de preço, esclarecimento…'); return; }
     setAEnviar(true);
     try {
@@ -190,7 +202,7 @@ export default function PainelParceiro() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           acao, mensagem: mensagemProposta, rascunho_id: rascunhoId,
-          itens: linhas.map(l => ({ produto_id: l.produto_id, variante_id: l.variante_id, quantidade: l.quantidade, notas: l.notas })),
+          itens: linhas.map(l => ({ produto_id: l.produto_id, variante_id: l.variante_id, quantidade: l.quantidade, notas: l.notas, textos: porId[l.produto_id]?.textos_por_unidade ? listaTextos(l.textos) : undefined })),
           codigo: codigo?.codigo ?? '', prazo, morada, nif, notas,
         }),
       });
@@ -323,16 +335,35 @@ export default function PainelParceiro() {
                       <button onClick={() => setLinhas(prev => prev.filter(x => x.key !== l.key))} style={{ ...c.ghost, color: '#f87171', borderColor: '#451a1a' }}>✕</button>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: p.variantes.length ? '90px 1fr' : '90px', gap: 8, marginTop: 10 }}>
-                      <input type="number" min={1} max={1000} value={l.quantidade}
-                        onChange={e => alterar(l.key, { quantidade: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })} style={c.input} title="Quantidade" />
+                      <input type="number" min={1} max={1000} value={l.quantidade} disabled={p.textos_por_unidade}
+                        onChange={e => alterar(l.key, { quantidade: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}
+                        style={{ ...c.input, opacity: p.textos_por_unidade ? 0.7 : 1 }}
+                        title={p.textos_por_unidade ? `Quantidade = número de ${p.texto_label.toLowerCase()}s` : 'Quantidade'} />
                       {p.variantes.length > 0 && (
                         <select value={l.variante_id ?? ''} onChange={e => alterar(l.key, { variante_id: e.target.value || null })} style={c.input}>
                           {p.variantes.map(v => <option key={v.id} value={v.id}>{v.label}{v.pvp_cents !== p.pvp_cents ? ` — PVP ${eur(v.pvp_cents)}` : ''}</option>)}
                         </select>
                       )}
                     </div>
+                    {p.textos_por_unidade && (() => {
+                      const lista = listaTextos(l.textos);
+                      const longos = p.texto_max ? lista.filter(x => x.length > p.texto_max!) : [];
+                      return (
+                        <div style={{ marginTop: 8 }}>
+                          <label style={{ ...lbl, marginBottom: 4 }}>
+                            {p.texto_label}s — um por linha ({lista.length} = {lista.length} unidade{lista.length === 1 ? '' : 's'})
+                          </label>
+                          <textarea value={l.textos ?? ''} rows={Math.min(10, Math.max(3, lista.length + 1))}
+                            onChange={e => alterar(l.key, { textos: e.target.value, quantidade: Math.max(1, listaTextos(e.target.value).length) })}
+                            placeholder={`${p.texto_label === 'Nome' ? 'Maria\nJoão\nInês' : `${p.texto_label} 1\n${p.texto_label} 2`}\n… (podes colar uma lista do Excel)`}
+                            style={{ ...c.input, resize: 'vertical', fontFamily: 'inherit' }} />
+                          {p.texto_max && <div style={{ fontSize: 11, color: '#8a96aa', marginTop: 2 }}>Máx. {p.texto_max} caracteres cada.</div>}
+                          {longos.length > 0 && <div style={{ fontSize: 12, color: '#f87171', marginTop: 2 }}>Demasiado longos: {longos.join(', ')}</div>}
+                        </div>
+                      );
+                    })()}
                     <textarea value={l.notas} onChange={e => alterar(l.key, { notas: e.target.value })} maxLength={1000} rows={2}
-                      placeholder="Notas de personalização: cores, nomes, texto, o que for possível personalizar…"
+                      placeholder={p.textos_por_unidade ? 'Notas para todas as unidades: cor, fonte, tamanho…' : 'Notas de personalização: cores, nomes, texto, o que for possível personalizar…'}
                       style={{ ...c.input, marginTop: 8, resize: 'vertical' }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 13 }}>
                       <span style={{ color: '#94a3b8' }}>Custo {eur(r?.total_cents)} · PVP {eur(r?.pvp_total_cents)}</span>
@@ -360,6 +391,7 @@ export default function PainelParceiro() {
                   <div style={{ padding: 10, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <div style={{ fontSize: 11, color: '#60a5fa', fontWeight: 700 }}>{p.codigo}{p.exclusivo && ' · ⭐ Exclusivo'}</div>
                     <div style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>{p.nome}</div>
+                    {p.textos_por_unidade && <div style={{ fontSize: 11, color: '#fbbf24' }}>✍️ Com {p.texto_label.toLowerCase()} por unidade</div>}
                     <div style={{ fontSize: 12, color: '#94a3b8' }}>PVP {eur(p.pvp_cents)}</div>
                     <div style={{ fontSize: 13, color: '#4ade80', fontWeight: 700 }}>
                       Tu pagas {eur(Math.round(p.pvp_cents * (1 - (rev!.desconto_percent || 0) / 100)))}

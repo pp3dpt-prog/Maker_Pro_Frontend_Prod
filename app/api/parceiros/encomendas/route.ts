@@ -12,7 +12,7 @@ export async function GET() {
   const ctx = await contextoRevendedor();
   if (!ctx.ok) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
   const { data, error } = await ctx.admin.from('prod_loja_encomendas')
-    .select(`${CAMPOS}, prod_loja_encomenda_itens(id, nome, cor, quantidade, preco_cents, pvp_cents, notas), prod_parceiros_pagamentos(id, metodo, estado, entidade, referencia, valor_cents, expira_em, created_at)`)
+    .select(`${CAMPOS}, prod_loja_encomenda_itens(id, nome, cor, quantidade, preco_cents, pvp_cents, notas, personalizacao), prod_parceiros_pagamentos(id, metodo, estado, entidade, referencia, valor_cents, expira_em, created_at)`)
     .eq('revendedor_id', ctx.rev.user_id)
     .order('created_at', { ascending: false })
     .limit(200);

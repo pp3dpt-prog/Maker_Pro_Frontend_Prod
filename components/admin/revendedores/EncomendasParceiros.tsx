@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
 import { ESTADOS_ADMIN, ESTADOS_PARCEIRO, prazoLabel, type Mensagem } from '@/lib/revendedores';
 
-type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null };
+type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null; personalizacao?: any };
 type Enc = {
   id: string; numero: number; created_at: string; estado: string; estado_motivo: string | null; revendedor_id: string;
   total_cents: number; portes_cents: number | null; pvp_total_cents: number | null; desconto_cents: number | null; codigo_usado: string | null;
@@ -137,7 +137,19 @@ function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) 
               <span>{i.quantidade}× {i.nome}{i.cor ? ` (${i.cor})` : ''}</span>
               <span>{eur((i.preco_cents ?? 0) * i.quantidade)} <span style={{ color: '#64748b' }}>(PVP {eur((i.pvp_cents ?? 0) * i.quantidade)})</span></span>
             </div>
-            {i.notas && <div style={{ color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {i.notas}</div>}
+{Array.isArray(i.personalizacao?.textos) && i.personalizacao.textos.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                    <span style={{ fontSize: 11, color: '#8a96aa', marginRight: 2 }}>{i.personalizacao.texto_label ?? 'Nome'}s:</span>
+                    {i.personalizacao.textos.map((x: string, k: number) => (
+                      <span key={k} style={{ fontSize: 12, padding: '1px 8px', borderRadius: 6, background: '#0a1120', color: '#e2e8f0' }}>{x}</span>
+                    ))}
+                  </div>
+                )}
+                {i.notas && <div style={{ color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {i.notas}</div>}
+            {Array.isArray(i.personalizacao?.textos) && i.personalizacao.textos.length > 0 && (
+              <button style={{ ...s.btnGhost, padding: '3px 8px', fontSize: 11, marginTop: 4 }}
+                onClick={() => navigator.clipboard?.writeText(i.personalizacao.textos.join('\n'))}>Copiar lista</button>
+            )}
           </div>
         ))}
         <p style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.7 }}>
