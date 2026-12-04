@@ -31,7 +31,8 @@ interface Imagem {
   ordem: number;
 }
 
-const ESTADOS = ['rascunho', 'ativo', 'inativo'];
+const ESTADOS = ['rascunho', 'ativo', 'parceiro', 'inativo'];
+const ESTADO_LABEL: Record<string, string> = { rascunho: 'rascunho', ativo: 'ativo', parceiro: 'só parceiros (fora da loja)', inativo: 'inativo' };
 
 // euros (string) <-> cents
 const toCents = (v: string): number | null => {
@@ -67,6 +68,15 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
   const [portes, setPortes] = useState('');
   const [pesoGramas, setPesoGramas] = useState('');
   const [stockSimples, setStockSimples] = useState('0'); // usado se sem variantes
+
+  // Parceiros/Revendedores
+  const [codigoCatalogo, setCodigoCatalogo] = useState('');
+  const [paraParceiros, setParaParceiros] = useState(false);
+  const [exclusivoDe, setExclusivoDe] = useState('');
+  const [revendedores, setRevendedores] = useState<{ user_id: string; email: string; condicoes: { nome_loja: string | null } | null }[]>([]);
+  useEffect(() => {
+    fetch('/api/admin/revendedores').then(r => r.ok ? r.json() : null).then(j => j && setRevendedores(j.revendedores)).catch(() => {});
+  }, []);
 
   // Filamento (revenda, só visível a makers)
   const [tipo, setTipo] = useState<'peca' | 'filamento'>('peca');
@@ -138,6 +148,9 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
     setPortes(toEuros(p.portes_cents));
     setPesoGramas(p.peso_gramas != null ? String(p.peso_gramas) : '');
     setStockSimples(String(p.stock ?? 0));
+    setCodigoCatalogo(p.codigo ?? '');
+    setParaParceiros(!!p.parceiros);
+    setExclusivoDe(p.parceiro_exclusivo_id ?? '');
     setTipo(p.tipo === 'filamento' ? 'filamento' : 'peca');
     const fd = Array.isArray(p.prod_loja_filamento_detalhes) ? p.prod_loja_filamento_detalhes[0] : p.prod_loja_filamento_detalhes;
     if (fd) {
@@ -241,7 +254,8 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
       categoria_id: categoriaId || null,
       preco_cents: toCents(preco) ?? 0,
       preco_promo_cents: toCents(precoPromo),
-      estado,
+      // Um produto exclusivo de um parceiro nunca aparece na loja pública
+      estado: exclusivoDe && estado === 'ativo' ? 'parceiro' : estado,
       design_id: designId || null,
       permite_personalizar: permitePersonalizar,
       duas_cores: duasCores,
@@ -252,6 +266,9 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
       peso_gramas: pesoGramas.trim() === '' ? null : parseInt(pesoGramas, 10),
       stock: variantes.length > 0 ? 0 : (parseInt(stockSimples, 10) || 0),
       tipo,
+      codigo: codigoCatalogo.trim().toUpperCase() || null,
+      parceiros: paraParceiros,
+      parceiro_exclusivo_id: exclusivoDe || null,
       updated_at: new Date().toISOString(),
     };
 
@@ -380,7 +397,7 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
             <div>
               <label style={s.label}>Estado</label>
               <select style={s.input} value={estado} onChange={e => setEstado(e.target.value)}>
-                {ESTADOS.map(e => <option key={e} value={e}>{e}</option>)}
+                {ESTADOS.map(e => <option key={e} value={e}>{ESTADO_LABEL[e]}</option>)}
               </select>
             </div>
           </div>
@@ -406,6 +423,31 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
               <input style={s.input} value={pesoGramas} onChange={e => setPesoGramas(e.target.value)} placeholder="Ex: 50" inputMode="numeric" />
             </div>
           </div>
+        </div>
+
+        {/* Parceiros / Revendedores */}
+        <div style={{ ...s.card, marginBottom: 20 }}>
+          <label style={{ ...s.label, marginBottom: 12 }}>Parceiros / Revendedores</label>
+          <div style={fieldRow}>
+            <div>
+              <label style={s.label}>Código no catálogo</label>
+              <input style={{ ...s.input, textTransform: 'uppercase' }} value={codigoCatalogo} onChange={e => setCodigoCatalogo(e.target.value)} placeholder="Ex.: PP-001 (vazio = usa o slug)" />
+            </div>
+            <div>
+              <label style={s.label}>Exclusivo de um parceiro</label>
+              <select style={s.input} value={exclusivoDe} onChange={e => setExclusivoDe(e.target.value)}>
+                <option value="">— Não (catálogo geral) —</option>
+                {revendedores.map(r => <option key={r.user_id} value={r.user_id}>{r.condicoes?.nome_loja || r.email}</option>)}
+              </select>
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: '#cbd5e1', marginTop: 4 }}>
+            <input type="checkbox" checked={paraParceiros || !!exclusivoDe} disabled={!!exclusivoDe} onChange={e => setParaParceiros(e.target.checked)} />
+            Disponível no catálogo de parceiros (PVP = preço acima; cada parceiro paga com o seu desconto)
+          </label>
+          <p style={{ fontSize: 12, color: '#8a96aa', margin: '8px 0 0' }}>
+            Para um produto que não deve aparecer na loja pública, usa o estado &quot;só parceiros&quot;. Um produto exclusivo só aparece ao parceiro escolhido e nunca na loja pública (o estado &quot;ativo&quot; passa a &quot;só parceiros&quot;).
+          </p>
         </div>
 
         {/* Dados do filamento */}

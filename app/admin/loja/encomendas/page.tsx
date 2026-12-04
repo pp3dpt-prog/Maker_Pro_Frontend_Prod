@@ -23,8 +23,10 @@ interface Encomenda {
   total_cents: number; portes_cents: number | null; metodo_pagamento: string | null;
   morada_envio: any; nif: string | null; user_id: string | null; payment_ref: string | null;
   codigo_usado?: string | null; desconto_cents?: number | null;
+  revendedor_id?: string | null; prazo_pagamento?: string | null; data_vencimento?: string | null;
+  pvp_total_cents?: number | null; notas?: string | null;
 }
-interface Item { id: string; nome: string; cor: string | null; cor_secundaria: string | null; cor_terciaria: string | null; tamanho: string | null; preco_cents: number | null; quantidade: number; personalizacao: any; }
+interface Item { id: string; nome: string; cor: string | null; cor_secundaria: string | null; cor_terciaria: string | null; tamanho: string | null; preco_cents: number | null; quantidade: number; personalizacao: any; notas?: string | null; pvp_cents?: number | null; }
 
 export default function EncomendasAdminPage() {
   const [encomendas, setEncomendas] = useState<Encomenda[]>([]);
@@ -149,7 +151,7 @@ export default function EncomendasAdminPage() {
                     </div>
                     <span style={badge(enc.estado)}>{enc.estado}</span>
                     <span style={{ fontWeight: 700, color: '#f1f5f9' }}>{eur(enc.total_cents)}</span>
-                    <span style={{ fontSize: 12, color: ehOrcamento ? '#fbbf24' : '#64748b' }}>{ehOrcamento ? 'orçamento' : (enc.metodo_pagamento ?? '—')}{enc.codigo_usado ? ` · 🎟️ ${enc.codigo_usado}` : ''}</span>
+                    <span style={{ fontSize: 12, color: ehOrcamento ? '#fbbf24' : enc.revendedor_id ? '#60a5fa' : '#64748b' }}>{ehOrcamento ? 'orçamento' : enc.revendedor_id ? `🤝 parceiro · ${enc.prazo_pagamento === 'pronto' ? 'pronto' : `${enc.prazo_pagamento} dias`}` : (enc.metodo_pagamento ?? '—')}{enc.codigo_usado ? ` · 🎟️ ${enc.codigo_usado}` : ''}</span>
                     <span style={{ color: '#8a96aa', textAlign: 'center' }}>{aberto ? '▴' : '▾'}</span>
                   </div>
 
@@ -170,6 +172,9 @@ export default function EncomendasAdminPage() {
                               </span>
                               <span>{it.preco_cents == null ? 'a orçamentar' : eur(it.preco_cents * it.quantidade)}</span>
                             </div>
+                            {it.notas && (
+                              <div style={{ marginTop: 4, fontSize: 12, color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {it.notas}</div>
+                            )}
                             {it.personalizacao?.guia_cores && (
                               <div style={{ marginTop: 6, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                                 {(it.personalizacao.cores_patamares ?? []).map((c: string, i: number) => (
@@ -183,6 +188,16 @@ export default function EncomendasAdminPage() {
                           </div>
                         ))}
                       </div>
+
+                      {enc.revendedor_id && (
+                        <div style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 16, padding: 12, background: '#0a1120', borderRadius: 10, lineHeight: 1.7 }}>
+                          <strong style={{ color: '#60a5fa' }}>🤝 Encomenda de parceiro</strong>
+                          {' · '}Pagamento: <strong>{enc.prazo_pagamento === 'pronto' ? 'pronto pagamento' : `${enc.prazo_pagamento} dias`}</strong>
+                          {enc.data_vencimento && <> · vence a <strong>{new Date(enc.data_vencimento).toLocaleDateString('pt-PT')}</strong></>}
+                          {enc.pvp_total_cents != null && <> · PVP total {eur(enc.pvp_total_cents)}</>}
+                          {enc.notas && <div style={{ color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {enc.notas}</div>}
+                        </div>
+                      )}
 
                       {/* Entrega / Morada */}
                       <div style={{ fontSize: 13, color: '#94a3b8', marginBottom: 16, lineHeight: 1.6 }}>

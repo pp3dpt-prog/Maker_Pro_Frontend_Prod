@@ -28,4 +28,5 @@ export const estadoBadge: Record<string, CSSProperties> = {
   ativo: s.badge('rgba(52,211,153,0.18)', '#34d399'),
   rascunho: s.badge('rgba(251,191,36,0.18)', '#fbbf24'),
   inativo: s.badge('rgba(248,113,113,0.18)', '#f87171'),
+  parceiro: s.badge('rgba(96,165,250,0.18)', '#60a5fa'),
 };

@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
 import StarRating from '@/components/StarRating';
 import ReviewModal from '@/components/ReviewModal';
+import PainelParceiro from '@/components/parceiro/PainelParceiro';
 
 type Perfil = {
   id: string;
@@ -37,6 +38,8 @@ type Encomenda = {
   codigo_rastreio: string | null;
   transportadora: string | null;
   url_rastreio: string | null;
+  prazo_pagamento?: string | null;
+  data_vencimento?: string | null;
 };
 
 type PedidoReparacao = {
@@ -73,7 +76,7 @@ const ESTADO_REPARACAO: Record<string, { label: string; cor: string }> = {
 
 export default function Dashboard() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'conta' | 'plano' | 'projetos' | 'suporte' | 'encomendas' | 'reparacoes'>('conta');
+  const [activeTab, setActiveTab] = useState<'conta' | 'plano' | 'projetos' | 'suporte' | 'encomendas' | 'reparacoes' | 'parceiro'>('conta');
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [assets, setAssets] = useState<UserAsset[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
@@ -82,6 +85,11 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [showReview, setShowReview] = useState(false);
   const [respondendo, setRespondendo] = useState<string | null>(null);
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && ['conta', 'plano', 'projetos', 'suporte', 'encomendas', 'reparacoes', 'parceiro'].includes(tab)) setActiveTab(tab as any);
+  }, []);
 
   useEffect(() => {
     let settled = false;
@@ -111,7 +119,7 @@ export default function Dashboard() {
 
         const { data: encomendasData } = await supabase
           .from('prod_loja_encomendas')
-          .select('id, numero, created_at, estado, entrega, total_cents, codigo_rastreio, transportadora, url_rastreio')
+          .select('id, numero, created_at, estado, entrega, total_cents, codigo_rastreio, transportadora, url_rastreio, prazo_pagamento, data_vencimento')
           .eq('user_id', user_id)
           .order('created_at', { ascending: false });
         if (encomendasData) setEncomendas(encomendasData as Encomenda[]);
@@ -216,6 +224,9 @@ export default function Dashboard() {
             { id: 'encomendas', label: '📦 Encomendas' },
             { id: 'reparacoes', label: '🔧 Reparações' },
             { id: 'suporte',    label: '🎫 Suporte' },
+            ...(perfil?.tipo_utilizador === 'revendedor'
+              ? [{ id: 'parceiro', label: '🤝 Encomendas de Parceiro' }]
+              : []),
           ].map((item) => (
             <button key={item.id} onClick={() => setActiveTab(item.id as any)}
               style={{ padding: '12px 16px', borderRadius: '10px', border: 'none', textAlign: 'left', cursor: 'pointer', backgroundColor: activeTab === item.id ? '#1e293b' : 'transparent', color: activeTab === item.id ? '#3b82f6' : '#94a3b8', fontWeight: 'bold', fontFamily: 'inherit' }}>
@@ -261,11 +272,17 @@ export default function Dashboard() {
               <div style={{ padding: '30px', background: '#1e293b', borderRadius: '20px', border: '1px solid #334155', marginBottom: '20px' }}>
                 <h4 style={{ margin: '0 0 12px', fontSize: '16px' }}>🤝 Conta de Parceiro/Revendedor</h4>
                 <p style={{ margin: '0 0 12px', color: '#94a3b8', fontSize: '14px' }}>
-                  Configura peças e pede propostas sem compromisso de compra.
+                  Encomenda peças do teu catálogo com o teu desconto de parceiro e vê logo o teu lucro.
                 </p>
-                <Link href="/empresas" style={{ color: '#60a5fa', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
-                  Ver catálogo para empresas →
-                </Link>
+                <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                  <Link href="/empresas" style={{ color: '#60a5fa', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
+                    Ver catálogo para empresas →
+                  </Link>
+                  <button onClick={() => setActiveTab('parceiro')}
+                    style={{ background: 'none', border: 'none', padding: 0, color: '#60a5fa', fontWeight: 700, fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}>
+                    Fazer encomenda →
+                  </button>
+                </div>
               </div>
             )}
             <div style={{ padding: '30px', background: '#1e293b', borderRadius: '20px', border: '1px solid #334155' }}>
@@ -282,6 +299,17 @@ export default function Dashboard() {
               )}
             </div>
             <ResgatarCodigo onResgatado={() => window.location.reload()} />
+          </div>
+        )}
+
+        {/* ABA PARCEIRO / REVENDEDOR */}
+        {activeTab === 'parceiro' && perfil?.tipo_utilizador === 'revendedor' && (
+          <div style={{ maxWidth: '1200px' }}>
+            <h1 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '8px' }}>Encomendas de Parceiro</h1>
+            <p style={{ color: '#8a96aa', fontSize: '14px', marginBottom: '24px' }}>
+              Escolhe as peças no catálogo ou escreve o código, indica quantidades e personalização, e vê logo quanto gastas e quanto ganhas.
+            </p>
+            <PainelParceiro />
           </div>
         )}
 
@@ -401,6 +429,12 @@ export default function Dashboard() {
                   </div>
                   <p style={{ margin: '0 0 8px', fontSize: 14, color: '#cbd5e1' }}>
                     Total: <strong>{(enc.total_cents / 100).toFixed(2)} €</strong>
+                    {enc.prazo_pagamento && enc.prazo_pagamento !== 'pronto' && (
+                      <span style={{ color: '#94a3b8' }}>
+                        {' · '}Pagamento a {enc.prazo_pagamento} dias
+                        {enc.data_vencimento && ` (vence a ${new Date(enc.data_vencimento).toLocaleDateString('pt-PT')})`}
+                      </span>
+                    )}
                   </p>
                   {enc.codigo_rastreio && (
                     <div style={{ background: '#0f172a', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>

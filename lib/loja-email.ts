@@ -33,8 +33,9 @@ function personalizacaoHtml(p: any, nomesCores?: Record<string, string>): string
 
 export async function notificarAdminEncomenda(opts: {
   numero: number;
-  tipo: 'orcamento' | 'pago' | 'codigo';
+  tipo: 'orcamento' | 'pago' | 'codigo' | 'revendedor';
   entrega?: string | null;
+  pagamentoTxt?: string | null; // revendedor: prazo de pagamento escolhido
   clienteEmail?: string | null;
   clienteNome?: string | null;
   telefone?: string | null;
@@ -61,6 +62,7 @@ export async function notificarAdminEncomenda(opts: {
     const resend = new Resend(key);
     const titulo = opts.tipo === 'pago' ? '✅ Nova encomenda paga'
       : opts.tipo === 'codigo' ? '🎟️ Nova encomenda com código (sem pagamento)'
+      : opts.tipo === 'revendedor' ? '🤝 Nova encomenda de parceiro'
       : '📝 Novo pedido de orçamento';
     const moradaTxt = opts.morada?.morada
       ? [opts.morada.morada, [opts.morada.codigo_postal, opts.morada.cidade].filter(Boolean).join(' ')].filter(Boolean).join(', ')
@@ -83,6 +85,7 @@ export async function notificarAdminEncomenda(opts: {
           ${opts.telefone ? `<p style="color:#94a3b8;font-size:14px;margin:0 0 6px">Telefone: <strong style="color:#f1f5f9">${escapeHtml(opts.telefone)}</strong></p>` : ''}
           <p style="color:#94a3b8;font-size:14px;margin:0 0 6px">Entrega: <strong style="color:#f1f5f9">${entregaTxt}</strong></p>
           ${moradaTxt ? `<p style="color:#94a3b8;font-size:14px;margin:0 0 6px">Morada: <strong style="color:#f1f5f9">${escapeHtml(moradaTxt)}</strong></p>` : ''}
+          ${opts.pagamentoTxt ? `<p style="color:#94a3b8;font-size:14px;margin:0 0 6px">Pagamento: <strong style="color:#f1f5f9">${escapeHtml(opts.pagamentoTxt)}</strong></p>` : ''}
           ${opts.codigo ? `<p style="color:#94a3b8;font-size:14px;margin:0 0 6px">Código: <strong style="color:#fbbf24">${escapeHtml(opts.codigo)}</strong>${opts.descontoCents ? ` (−${eur(opts.descontoCents)})` : ''}</p>` : ''}
           <div style="height:10px"></div>
           <table style="width:100%;border-collapse:collapse;border-top:1px solid #1e293b;border-bottom:1px solid #1e293b;margin-bottom:12px">${itensHtml}</table>
@@ -95,7 +98,7 @@ export async function notificarAdminEncomenda(opts: {
       from: process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>',
       to: adminEmail,
       replyTo: opts.clienteEmail ?? undefined,
-      subject: `[Loja] ${opts.tipo === 'pago' ? 'Encomenda paga' : opts.tipo === 'codigo' ? `Encomenda com código ${opts.codigo ?? ''}` : 'Pedido de orçamento'} #${opts.numero}`,
+      subject: `[Loja] ${opts.tipo === 'revendedor' ? `Encomenda de parceiro (${opts.pagamentoTxt ?? ''})` : opts.tipo === 'pago' ? 'Encomenda paga' : opts.tipo === 'codigo' ? `Encomenda com código ${opts.codigo ?? ''}` : 'Pedido de orçamento'} #${opts.numero}`,
       html,
     });
   } catch (e) {
@@ -107,7 +110,7 @@ export async function notificarAdminEncomenda(opts: {
 // (com onboarding@resend.dev o Resend só entrega ao dono da conta).
 export async function confirmarClienteEncomenda(opts: {
   numero: number;
-  tipo: 'orcamento' | 'pago' | 'codigo';
+  tipo: 'orcamento' | 'pago' | 'codigo' | 'revendedor';
   clienteEmail?: string | null;
   clienteNome?: string | null;
   totalCents: number;
@@ -119,10 +122,11 @@ export async function confirmarClienteEncomenda(opts: {
   try {
     const resend = new Resend(key);
     const titulo = opts.tipo === 'pago' ? 'Obrigado pela tua compra!'
-      : opts.tipo === 'codigo' ? 'Recebemos a tua encomenda!'
+      : opts.tipo === 'codigo' || opts.tipo === 'revendedor' ? 'Recebemos a tua encomenda!'
       : 'Recebemos o teu pedido de orçamento';
     const texto = opts.tipo === 'pago' ? 'O pagamento foi confirmado. Vamos produzir a tua peça e avisamos quando for enviada.'
       : opts.tipo === 'codigo' ? 'Não há nada a pagar. Vamos produzir a tua peça e contactamos-te para a entrega.'
+      : opts.tipo === 'revendedor' ? 'Vamos preparar a tua encomenda e avisamos quando for enviada. A fatura segue com o prazo de pagamento acordado.'
       : 'Vamos confirmar o valor final e enviamos-te os detalhes para pagamento.';
     const itensHtml = (opts.itens ?? []).map(i =>
       `<tr><td style="padding:4px 0;color:#cbd5e1;font-size:14px">${i.quantidade}× ${escapeHtml(i.nome)}${i.label ? ` (${escapeHtml(i.label)})` : ''}</td></tr>`
@@ -136,7 +140,7 @@ export async function confirmarClienteEncomenda(opts: {
         <div style="padding:24px">
           <p style="color:#cbd5e1;font-size:15px;margin:0 0 16px">Olá ${escapeHtml(opts.clienteNome ?? '')}, ${texto}</p>
           <table style="width:100%;border-collapse:collapse;border-top:1px solid #1e293b;border-bottom:1px solid #1e293b;margin-bottom:12px">${itensHtml}</table>
-          ${opts.tipo === 'pago' ? `<p style="color:#f1f5f9;font-size:16px;font-weight:800;margin:0;text-align:right">Total: ${eur(opts.totalCents)}</p>` : ''}
+          ${opts.tipo === 'pago' || opts.tipo === 'revendedor' ? `<p style="color:#f1f5f9;font-size:16px;font-weight:800;margin:0;text-align:right">Total: ${eur(opts.totalCents)}</p>` : ''}
           <p style="color:#64748b;font-size:12px;margin:18px 0 0">Dúvidas? Responde a este email. — PP3D · pp3d.pt</p>
         </div>
       </div>`;
