@@ -87,6 +87,14 @@ export default function Carteira() {
   const [artigos, setArtigos] = useState<Artigo[]>([]);
   const [movimentos, setMovimentos] = useState<Movimento[]>([]);
   const [faturaFiltroInicial, setFaturaFiltroInicial] = useState<'todas' | FaturaEstado>('todas');
+  const [saldoIni, setSaldoIni] = useState<{ cents: number; data: string; notas: string | null } | null>(null);
+  const [editSaldo, setEditSaldo] = useState(false);
+
+  const carregarSaldo = useCallback(async () => {
+    const { data } = await supabase.from('prod_carteira_config').select('saldo_inicial_cents, saldo_inicial_data, notas').eq('id', 1).maybeSingle();
+    setSaldoIni(data ? { cents: data.saldo_inicial_cents, data: data.saldo_inicial_data, notas: data.notas } : null);
+  }, []);
+  useEffect(() => { carregarSaldo(); }, [carregarSaldo]);
 
   const recarregar = useCallback(async () => {
     const r = await carregarTudo();
@@ -118,6 +126,15 @@ export default function Carteira() {
       despSemFatura: desp.filter(l => l.fatura !== 'emitida').length,
     };
   }, [linhas, noPeriodo]);
+
+  // Dinheiro em caixa: saldo inicial + recebido − despesas pagas desde a data do saldo inicial
+  const caixa = useMemo(() => {
+    if (!saldoIni) return null;
+    const desde = linhas.filter(l => l.recebido && l.data >= saldoIni.data);
+    const entrou = desde.filter(l => l.tipo === 'receita').reduce((a, l) => a + l.valorCents, 0);
+    const saiu = desde.filter(l => l.tipo === 'despesa').reduce((a, l) => a + l.valorCents, 0);
+    return { total: saldoIni.cents + entrou - saiu, entrou, saiu };
+  }, [linhas, saldoIni]);
 
   const enviosPorFazer = envios.filter(e => ['pago', 'confirmado'].includes(e.estado)).length;
   const aRepor = artigos.filter(a => nivelStock(a) === 'repor');
@@ -181,7 +198,14 @@ export default function Carteira() {
         <>
           {aba === 'resumo' && (
             <>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+                <button style={s.btnGhost} onClick={() => setEditSaldo(v => !v)}>💰 {saldoIni ? 'Alterar saldo inicial' : 'Iniciar carteira com saldo inicial'}</button>
+              </div>
+              {editSaldo && <FormSaldoInicial atual={saldoIni} onDone={() => { setEditSaldo(false); carregarSaldo(); }} />}
               <div style={sub.grid}>
+                <Kpi label="💰 Dinheiro em caixa" valor={caixa ? eur(caixa.total) : '—'}
+                  hint={caixa && saldoIni ? `inicial ${eur(saldoIni.cents)} (${new Date(saldoIni.data).toLocaleDateString('pt-PT')}) + ${eur(caixa.entrou)} − ${eur(caixa.saiu)}` : 'define o saldo inicial'}
+                  cor={caixa ? (caixa.total >= 0 ? '#34d399' : '#f87171') : '#fbbf24'} onClick={() => setEditSaldo(true)} />
                 <Kpi label="Recebido" valor={eur(r.recebido)} hint={PERIODO_LABEL[periodo]} cor="#34d399" onClick={() => setAba('receitas')} />
                 <Kpi label="Por receber" valor={eur(r.porReceber)} hint={`${r.porReceberN} em aberto (total)`} cor={r.porReceber > 0 ? '#fbbf24' : undefined} onClick={() => setAba('receitas')} />
                 <Kpi label="Despesas" valor={eur(r.despesas)} hint={r.porPagar > 0 ? `${eur(r.porPagar)} por pagar` : PERIODO_LABEL[periodo]} cor="#f87171" onClick={() => setAba('despesas')} />
@@ -557,3 +581,33 @@ function Envios({ envios, onChange }: { envios: Envio[]; onChange: () => void })
   );
 }
 
+
+
+// ─── Saldo inicial da carteira ──────────────────────────────────────────────
+function FormSaldoInicial({ atual, onDone }: { atual: { cents: number; data: string; notas: string | null } | null; onDone: () => void }) {
+  const [valor, setValor] = useState(atual ? (atual.cents / 100).toFixed(2) : '');
+  const [data, setData] = useState(atual?.data ?? new Date().toISOString().slice(0, 10));
+  const [notas, setNotas] = useState(atual?.notas ?? '');
+  const [msg, setMsg] = useState('');
+  async function guardar() {
+    const v = Number(valor.replace(',', '.'));
+    if (!Number.isFinite(v)) { setMsg('Valor inválido.'); return; }
+    const { error } = await supabase.from('prod_carteira_config').upsert({
+      id: 1, saldo_inicial_cents: Math.round(v * 100), saldo_inicial_data: data, notas: notas.trim() || null, updated_at: new Date().toISOString(),
+    });
+    if (error) setMsg('Erro: ' + error.message); else onDone();
+  }
+  return (
+    <div style={{ ...s.card, padding: 18, marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
+      <div style={{ width: '100%', fontSize: 13, color: '#cbd5e1' }}>
+        Dinheiro que tinhas (banco + caixa) na data indicada. A partir daí, o <b>dinheiro em caixa</b> soma o que recebes e tira o que pagas.
+        Não conta como receita nem aparece nas vendas.
+      </div>
+      <div style={{ width: 150 }}><label style={s.label}>Saldo inicial (€)</label><input value={valor} onChange={e => setValor(e.target.value)} inputMode="decimal" style={s.input} placeholder="ex.: 500" /></div>
+      <div style={{ width: 170 }}><label style={s.label}>A partir de</label><input type="date" value={data} onChange={e => setData(e.target.value)} style={s.input} /></div>
+      <div style={{ width: 260 }}><label style={s.label}>Notas</label><input value={notas} onChange={e => setNotas(e.target.value)} style={s.input} placeholder="ex.: conta CGD + caixa" /></div>
+      <button style={s.btn} onClick={guardar}>Guardar</button>
+      {msg && <p style={{ width: '100%', margin: 0, fontSize: 12, color: '#f87171' }}>{msg}</p>}
+    </div>
+  );
+}
