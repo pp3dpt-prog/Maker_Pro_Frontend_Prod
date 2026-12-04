@@ -38,6 +38,9 @@ export default function Register() {
 
     if (error) {
       setErro(error.message);
+    } else if (data.user && (data.user.identities?.length ?? 0) === 0) {
+      // Email já registado: o Supabase não envia email nenhum (proteção contra enumeração)
+      setErro('JA_EXISTE');
     } else if (!data.session) {
       // Supabase requer confirmação de email — sessão ainda não está ativa
       setConfirmacaoPendente(true);
@@ -83,7 +86,13 @@ export default function Register() {
           </p>
 
           <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {erro && <p style={{ color: '#f87171', fontSize: '14px', margin: 0, padding: '12px', background: 'rgba(248,113,113,0.1)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.2)' }}>{erro}</p>}
+            {erro === 'JA_EXISTE' ? (
+              <p style={{ color: '#fbbf24', fontSize: '14px', margin: 0, padding: '12px', background: 'rgba(251,191,36,0.1)', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)', lineHeight: 1.6 }}>
+                Já existe uma conta com este email.{' '}
+                <Link href="/login" style={{ color: '#60a5fa', fontWeight: 700 }}>Entrar</Link>{' '}ou{' '}
+                <Link href="/forgot-password" style={{ color: '#60a5fa', fontWeight: 700 }}>recuperar a palavra-passe</Link>.
+              </p>
+            ) : erro && <p style={{ color: '#f87171', fontSize: '14px', margin: 0, padding: '12px', background: 'rgba(248,113,113,0.1)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.2)' }}>{erro}</p>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label htmlFor="reg-email" style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 600 }}>Email</label>

@@ -30,7 +30,7 @@ export default function RegisterModal({ isOpen, onClose, onSuccess }: RegisterMo
     setLoading(true);
     setErro('');
 
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email: formData.email,
       password: formData.password,
       options: {
@@ -43,6 +43,12 @@ export default function RegisterModal({ isOpen, onClose, onSuccess }: RegisterMo
 
     if (error) {
       setErro(error.message);
+      setLoading(false);
+      return;
+    }
+    if (data.user && (data.user.identities?.length ?? 0) === 0) {
+      // Email já registado: o Supabase não envia email de confirmação
+      setErro('Já existe uma conta com este email. Entra ou usa "Esqueceste?" para recuperar a palavra-passe.');
       setLoading(false);
       return;
     }
