@@ -3,7 +3,7 @@
 //
 // Regras:
 //  • PVP recomendado = preço da loja (preço da variante, se tiver; ignora promoções).
-//  • Preço do parceiro = PVP − desconto % do parceiro.
+//  • Preço do parceiro = preço de parceiro fixo do produto, se existir; senão PVP − desconto % do parceiro.
 //  • Código de produto: desconto extra só nas linhas dos produtos indicados.
 //  • Código de pedido: desconto sobre o subtotal (repartido pelas linhas).
 //  • Portes: grátis em pronto pagamento ou com subtotal ≥ limiar (50 € por defeito).
@@ -28,7 +28,14 @@ export type CodigoParceiro = {
 
 export type PortesParceiro = { portes_cents: number; gratis_acima_cents: number | null };
 
-export type LinhaEntrada = { produto_id: string; pvp_cents: number; quantidade: number };
+export type LinhaEntrada = { produto_id: string; pvp_cents: number; quantidade: number; parceiro_cents?: number | null };
+
+/** Preço base do parceiro (antes de códigos). */
+export function precoBaseParceiro(pvpCents: number, descontoPercent: number, parceiroCents?: number | null) {
+  if (parceiroCents != null) return parceiroCents;
+  const d = Math.min(100, Math.max(0, descontoPercent || 0));
+  return Math.round(pvpCents * (1 - d / 100));
+}
 
 export type LinhaCalculada = LinhaEntrada & {
   unit_cents: number;        // preço final por unidade para o parceiro
@@ -63,7 +70,7 @@ export function calcularPedido(
   const linhas: LinhaCalculada[] = entradas
     .filter(e => e.quantidade > 0)
     .map(e => {
-      let unit = Math.round(e.pvp_cents * (1 - d / 100));
+      let unit = precoBaseParceiro(e.pvp_cents, d, e.parceiro_cents);
       let aplicado = false;
       if (codigo?.ambito === 'produto' && codigo.produto_ids.includes(e.produto_id)) {
         unit = codigo.tipo === 'percent'
@@ -74,7 +81,7 @@ export function calcularPedido(
       return { ...e, unit_cents: unit, total_cents: 0, pvp_total_cents: e.pvp_cents * e.quantidade, lucro_cents: 0, codigo_aplicado: aplicado };
     });
 
-  const semCodigo = linhas.reduce((a, l) => a + Math.round(l.pvp_cents * (1 - d / 100)) * l.quantidade, 0);
+  const semCodigo = linhas.reduce((a, l) => a + precoBaseParceiro(l.pvp_cents, d, l.parceiro_cents) * l.quantidade, 0);
   let subtotal = linhas.reduce((a, l) => a + l.unit_cents * l.quantidade, 0);
 
   // Código de pedido: reparte o desconto pelas linhas (o preço guardado em cada linha já é o final)

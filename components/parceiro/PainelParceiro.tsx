@@ -9,11 +9,11 @@ import ParceiroFicheiros from '@/components/ParceiroFicheiros';
 import MinhasEncomendas from '@/components/parceiro/MinhasEncomendas';
 import PagarEncomenda from '@/components/parceiro/PagarEncomenda';
 import { eur } from '@/lib/loja';
-import { calcularPedido, prazoLabel, type CodigoParceiro, type PortesParceiro, type Prazo } from '@/lib/revendedores';
+import { calcularPedido, precoBaseParceiro, prazoLabel, type CodigoParceiro, type PortesParceiro, type Prazo } from '@/lib/revendedores';
 
 type Variante = { id: string; label: string; pvp_cents: number; cor_hex: string | null };
 type Produto = {
-  id: string; codigo: string; nome: string; slug: string; descricao: string | null; pvp_cents: number;
+  id: string; codigo: string; nome: string; slug: string; descricao: string | null; pvp_cents: number; preco_parceiro_cents: number | null;
   imagem: string | null; exclusivo: boolean; permite_personalizar: boolean; stock: number | null;
   sob_encomenda: boolean; variantes: Variante[];
   textos_por_unidade: boolean; texto_label: string; texto_max: number | null;
@@ -150,7 +150,7 @@ export default function PainelParceiro() {
   };
 
   const resumo = useMemo(() => calcularPedido(
-    linhas.map(l => ({ produto_id: l.produto_id, pvp_cents: pvpDe(l), quantidade: l.quantidade })),
+    linhas.map(l => ({ produto_id: l.produto_id, pvp_cents: pvpDe(l), quantidade: l.quantidade, parceiro_cents: porId[l.produto_id]?.preco_parceiro_cents })),
     rev?.desconto_percent ?? 0, codigo, prazo, portes,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [linhas, rev, codigo, prazo, portes, porId]);
@@ -394,7 +394,7 @@ export default function PainelParceiro() {
                     {p.textos_por_unidade && <div style={{ fontSize: 11, color: '#fbbf24' }}>✍️ Com {p.texto_label.toLowerCase()} por unidade</div>}
                     <div style={{ fontSize: 12, color: '#94a3b8' }}>PVP {eur(p.pvp_cents)}</div>
                     <div style={{ fontSize: 13, color: '#4ade80', fontWeight: 700 }}>
-                      Tu pagas {eur(Math.round(p.pvp_cents * (1 - (rev!.desconto_percent || 0) / 100)))}
+                      Tu pagas {eur(precoBaseParceiro(p.pvp_cents, rev!.desconto_percent, p.preco_parceiro_cents))}
                     </div>
                     <button onClick={() => adicionar(p)} style={{ ...c.btn, padding: '7px 10px', marginTop: 4 }}>Adicionar</button>
                   </div>
@@ -410,7 +410,7 @@ export default function PainelParceiro() {
           <div style={c.card}>
             <h3 style={c.h3}>💶 Resumo</h3>
             <Linha2 l="PVP recomendado total" v={eur(resumo.pvp_total_cents)} />
-            <Linha2 l={`Peças (−${rev!.desconto_percent}%)`} v={eur(resumo.subtotal_sem_codigo_cents)} />
+            <Linha2 l="Peças (preço de parceiro)" v={eur(resumo.subtotal_sem_codigo_cents)} />
             {resumo.desconto_codigo_cents > 0 && <Linha2 l={`Código ${codigo?.codigo}`} v={`−${eur(resumo.desconto_codigo_cents)}`} cor="#fbbf24" />}
             <Linha2 l="Portes" v={resumo.portes_cents ? eur(resumo.portes_cents) : linhas.length ? 'Grátis' : '—'} cor={resumo.portes_cents ? undefined : '#4ade80'} />
             {resumo.falta_para_portes_gratis_cents != null && resumo.falta_para_portes_gratis_cents > 0 && (

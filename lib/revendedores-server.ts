@@ -21,6 +21,7 @@ export type ProdutoCatalogo = {
   slug: string;
   descricao: string | null;
   pvp_cents: number;
+  preco_parceiro_cents: number | null; // fixo; null = PVP − desconto %
   imagem: string | null;
   exclusivo: boolean;
   permite_personalizar: boolean;
@@ -81,7 +82,7 @@ export async function portesParceiro(admin: SupabaseClient): Promise<PortesParce
 /** Produtos que este parceiro pode encomendar: os da loja marcados para parceiros + os exclusivos dele. */
 export async function catalogoParceiro(admin: SupabaseClient, userId: string): Promise<ProdutoCatalogo[]> {
   const { data, error } = await admin.from('prod_loja_produtos')
-    .select('id, codigo, slug, nome, descricao, preco_cents, estado, stock, sob_encomenda, permite_personalizar, textos_por_unidade, texto_label, texto_max, parceiros, parceiro_exclusivo_id, prod_loja_imagens(url, ordem), prod_loja_variantes(id, cor, cor_secundaria, cor_terciaria, tamanho, preco_cents, ativo, ordem, cor_hex)')
+    .select('id, codigo, slug, nome, descricao, preco_cents, preco_parceiro_cents, estado, stock, sob_encomenda, permite_personalizar, textos_por_unidade, texto_label, texto_max, parceiros, parceiro_exclusivo_id, prod_loja_imagens(url, ordem), prod_loja_variantes(id, cor, cor_secundaria, cor_terciaria, tamanho, preco_cents, ativo, ordem, cor_hex)')
     .in('estado', ['ativo', 'parceiro'])
     .or(`and(parceiros.eq.true,parceiro_exclusivo_id.is.null),parceiro_exclusivo_id.eq.${userId}`)
     .order('nome');
@@ -105,6 +106,7 @@ export async function catalogoParceiro(admin: SupabaseClient, userId: string): P
       slug: p.slug,
       descricao: p.descricao,
       pvp_cents: p.preco_cents ?? 0,
+      preco_parceiro_cents: p.preco_parceiro_cents ?? null,
       imagem: imgs[0]?.url ?? null,
       exclusivo: p.parceiro_exclusivo_id === userId,
       permite_personalizar: !!p.permite_personalizar,

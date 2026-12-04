@@ -71,6 +71,7 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
 
   // Parceiros/Revendedores
   const [codigoCatalogo, setCodigoCatalogo] = useState('');
+  const [precoParceiro, setPrecoParceiro] = useState('');
   const [paraParceiros, setParaParceiros] = useState(false);
   const [exclusivoDe, setExclusivoDe] = useState('');
   const [textosPorUnidade, setTextosPorUnidade] = useState(false);
@@ -152,6 +153,7 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
     setPesoGramas(p.peso_gramas != null ? String(p.peso_gramas) : '');
     setStockSimples(String(p.stock ?? 0));
     setCodigoCatalogo(p.codigo ?? '');
+    setPrecoParceiro(toEuros(p.preco_parceiro_cents));
     setParaParceiros(!!p.parceiros);
     setExclusivoDe(p.parceiro_exclusivo_id ?? '');
     setTextosPorUnidade(!!p.textos_por_unidade);
@@ -273,6 +275,7 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
       stock: variantes.length > 0 ? 0 : (parseInt(stockSimples, 10) || 0),
       tipo,
       codigo: codigoCatalogo.trim().toUpperCase() || null,
+      preco_parceiro_cents: toCents(precoParceiro),
       parceiros: paraParceiros,
       parceiro_exclusivo_id: exclusivoDe || null,
       textos_por_unidade: textosPorUnidade,
@@ -448,6 +451,20 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
                 <option value="">— Não (catálogo geral) —</option>
                 {revendedores.map(r => <option key={r.user_id} value={r.user_id}>{r.condicoes?.nome_loja || r.email}</option>)}
               </select>
+            </div>
+          </div>
+          <div style={fieldRow}>
+            <div>
+              <label style={s.label}>Preço de parceiro (€)</label>
+              <input style={s.input} value={precoParceiro} onChange={e => setPrecoParceiro(e.target.value)} inputMode="decimal"
+                placeholder="vazio = PVP − desconto % de cada parceiro" />
+            </div>
+            <div style={{ fontSize: 12, color: '#8a96aa', alignSelf: 'end', paddingBottom: 10 }}>
+              {(() => {
+                const pvp = toCents(preco); const pp = toCents(precoParceiro);
+                if (pp == null || !pvp) return 'Com preço fixo, todos os parceiros pagam este valor (antes de códigos de campanha), em todas as variantes.';
+                return `Margem do parceiro ao PVP: ${(((pvp - pp) / pvp) * 100).toFixed(0)}% (${((pvp - pp) / 100).toFixed(2)} € por unidade).`;
+              })()}
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: '#cbd5e1', marginTop: 4 }}>

@@ -82,7 +82,7 @@ export async function POST(request: Request) {
 
   const portes = await portesParceiro(admin);
   const resumo = calcularPedido(
-    linhas.map(l => ({ produto_id: l.p.id, pvp_cents: l.v?.pvp_cents ?? l.p.pvp_cents, quantidade: l.qtd })),
+    linhas.map(l => ({ produto_id: l.p.id, pvp_cents: l.v?.pvp_cents ?? l.p.pvp_cents, quantidade: l.qtd, parceiro_cents: l.p.preco_parceiro_cents })),
     rev.desconto_percent, codigo, prazo, portes,
   );
 
