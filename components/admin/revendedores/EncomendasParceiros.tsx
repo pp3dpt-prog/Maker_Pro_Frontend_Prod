@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
+import { apagarEncomendaLoja } from '@/lib/admin/apagar';
 import { ESTADOS_ADMIN, ESTADOS_PARCEIRO, prazoLabel, type Mensagem } from '@/lib/revendedores';
 
 type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null; personalizacao?: any };
@@ -247,6 +248,13 @@ function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) 
           </label>
         </div>
         {msg && <p style={{ fontSize: 13, margin: 0, color: msg.erro ? '#f87171' : '#4ade80' }}>{msg.t}</p>}
+
+        <div style={{ borderTop: '1px solid #1e293b', paddingTop: 12 }}>
+          <button style={s.btnDanger} disabled={busy}
+            onClick={async () => { if (await apagarEncomendaLoja({ id: enc.id, numero: enc.numero, revendedor_id: enc.revendedor_id })) onAtualizado(); }}>
+            🗑 Apagar encomenda (teste / engano)
+          </button>
+        </div>
       </div>
     </div>
   );
