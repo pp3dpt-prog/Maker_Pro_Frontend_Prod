@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
 import StarRating from '@/components/StarRating';
 import ReviewModal from '@/components/ReviewModal';
+import ParceiroFicheiros from '@/components/ParceiroFicheiros';
 
 type Perfil = {
   id: string;
@@ -73,7 +74,7 @@ const ESTADO_REPARACAO: Record<string, { label: string; cor: string }> = {
 
 export default function Dashboard() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'conta' | 'plano' | 'projetos' | 'suporte' | 'encomendas' | 'reparacoes'>('conta');
+  const [activeTab, setActiveTab] = useState<'conta' | 'plano' | 'projetos' | 'suporte' | 'encomendas' | 'reparacoes' | 'parceiro_ficheiros'>('conta');
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [assets, setAssets] = useState<UserAsset[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
@@ -216,6 +217,9 @@ export default function Dashboard() {
             { id: 'encomendas', label: '📦 Encomendas' },
             { id: 'reparacoes', label: '🔧 Reparações' },
             { id: 'suporte',    label: '🎫 Suporte' },
+            ...(perfil?.tipo_utilizador === 'revendedor'
+              ? [{ id: 'parceiro_ficheiros', label: '🤝 Ficheiros de Parceiro' }]
+              : []),
           ].map((item) => (
             <button key={item.id} onClick={() => setActiveTab(item.id as any)}
               style={{ padding: '12px 16px', borderRadius: '10px', border: 'none', textAlign: 'left', cursor: 'pointer', backgroundColor: activeTab === item.id ? '#1e293b' : 'transparent', color: activeTab === item.id ? '#3b82f6' : '#94a3b8', fontWeight: 'bold', fontFamily: 'inherit' }}>
@@ -263,9 +267,15 @@ export default function Dashboard() {
                 <p style={{ margin: '0 0 12px', color: '#94a3b8', fontSize: '14px' }}>
                   Configura peças e pede propostas sem compromisso de compra.
                 </p>
-                <Link href="/empresas" style={{ color: '#60a5fa', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
-                  Ver catálogo para empresas →
-                </Link>
+                <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                  <Link href="/empresas" style={{ color: '#60a5fa', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
+                    Ver catálogo para empresas →
+                  </Link>
+                  <button onClick={() => setActiveTab('parceiro_ficheiros')}
+                    style={{ background: 'none', border: 'none', padding: 0, color: '#60a5fa', fontWeight: 700, fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}>
+                    Enviar / ver ficheiros →
+                  </button>
+                </div>
               </div>
             )}
             <div style={{ padding: '30px', background: '#1e293b', borderRadius: '20px', border: '1px solid #334155' }}>
@@ -282,6 +292,17 @@ export default function Dashboard() {
               )}
             </div>
             <ResgatarCodigo onResgatado={() => window.location.reload()} />
+          </div>
+        )}
+
+        {/* ABA FICHEIROS DE PARCEIRO */}
+        {activeTab === 'parceiro_ficheiros' && perfil?.tipo_utilizador === 'revendedor' && (
+          <div style={{ maxWidth: '900px' }}>
+            <h1 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '8px' }}>Ficheiros de Parceiro</h1>
+            <p style={{ color: '#8a96aa', fontSize: '14px', marginBottom: '30px' }}>
+              Partilha ficheiros com a pp3d e descarrega o material que te enviamos.
+            </p>
+            <ParceiroFicheiros modo="parceiro" />
           </div>
         )}
 
