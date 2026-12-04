@@ -1,12 +1,12 @@
 // Encomenda ou pedido de proposta de um Parceiro/Revendedor.
 // Recalcula tudo no servidor (desconto do parceiro, código, portes) — nunca confia no browser.
 //   acao 'encomendar':
-//     • pronto pagamento → 'pendente' + sessão Stripe (o webhook marca como paga → 'submetida')
+//     • pronto pagamento → 'pendente'; o painel abre logo o pagamento (MB WAY, Multibanco ou cartão)
 //     • a prazo (15/30/45/60 dias) → 'submetida'; o prazo conta a partir do envio
 //   acao 'proposta' (com mensagem): → 'proposta'; a pp3d responde no admin
 //   rascunho_id (opcional): o rascunho é apagado quando o pedido fica registado
 import { NextResponse } from 'next/server';
-import { contextoRevendedor, catalogoParceiro, portesParceiro, validarCodigo, sessaoPagamentoParceiro } from '@/lib/revendedores-server';
+import { contextoRevendedor, catalogoParceiro, portesParceiro, validarCodigo } from '@/lib/revendedores-server';
 import { calcularPedido, prazoLabel, PRAZOS, type Prazo, type Mensagem } from '@/lib/revendedores';
 import { notificarAdminEncomenda, confirmarClienteEncomenda } from '@/lib/loja-email';
 
@@ -146,17 +146,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, tipo: proposta ? 'proposta' : 'prazo', numero: enc.numero });
   }
 
-  // ── Pronto pagamento: Stripe ──
-  try {
-    const s = await sessaoPagamentoParceiro({
-      encomendaId: enc.id, email: rev.email, userId: rev.user_id, nome: clienteNome, nif: nif || null, codigo: codigo?.codigo ?? null,
-      itens: linhas.map((l, i) => ({ nome: `${l.p.codigo} · ${l.p.nome}${l.v ? ` (${l.v.label})` : ''}`, unit_cents: resumo.linhas[i].unit_cents, quantidade: l.qtd })),
-      portes_cents: resumo.portes_cents,
-    });
-    await admin.from('prod_loja_encomendas').update({ payment_ref: s.id }).eq('id', enc.id);
-    return NextResponse.json({ ok: true, tipo: 'pagamento', numero: enc.numero, url: s.url });
-  } catch (e) {
-    console.error('[parceiros/pedido] stripe:', e);
-    return NextResponse.json({ error: `A encomenda nº ${enc.numero} foi registada, mas não foi possível abrir o pagamento. Podes tentar de novo em "As minhas encomendas".` }, { status: 502 });
-  }
+  // ── Pronto pagamento: o painel mostra a escolha MB WAY / Multibanco / cartão ──
+  return NextResponse.json({ ok: true, tipo: 'pagar', numero: enc.numero, encomenda_id: enc.id, total_cents: resumo.total_cents });
 }

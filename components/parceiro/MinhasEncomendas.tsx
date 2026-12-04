@@ -4,13 +4,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { eur } from '@/lib/loja';
 import { ESTADOS_PARCEIRO, prazoLabel, type Mensagem } from '@/lib/revendedores';
+import PagarEncomenda from '@/components/parceiro/PagarEncomenda';
+
+const METODO: Record<string, string> = { mbway: 'MB WAY', multibanco: 'Multibanco', cartao: 'cartão', manual: 'confirmado pela pp3d' };
+const NAO_PAGAVEL = ['proposta', 'proposta_respondida', 'cancelada'];
 
 type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null };
 type Encomenda = {
   id: string; numero: number; created_at: string; estado: string; estado_motivo: string | null;
   total_cents: number; portes_cents: number | null; pvp_total_cents: number | null; desconto_cents: number | null; codigo_usado: string | null;
   prazo_pagamento: string | null; data_vencimento: string | null; envio_previsto: string | null; data_envio: string | null; pago_em: string | null;
-  fatura_nome: string | null; notas: string | null; mensagens: Mensagem[] | null;
+  fatura_nome: string | null; notas: string | null; mensagens: Mensagem[] | null; metodo_pago: string | null;
+  morada_envio: { telefone?: string } | null;
+  prod_parceiros_pagamentos: { id: string; metodo: string; estado: string; entidade: string | null; referencia: string | null; valor_cents: number; expira_em: string | null; created_at: string }[];
   codigo_rastreio: string | null; transportadora: string | null; url_rastreio: string | null;
   prod_loja_encomenda_itens: Item[];
 };
@@ -43,12 +49,21 @@ export default function MinhasEncomendas() {
   if (!lista.length) return <div style={c.card}><p style={{ ...c.muted, margin: 0 }}>Ainda não tens encomendas nem propostas.</p></div>;
 
   const atencao = lista.filter(e => e.estado === 'proposta_respondida' || e.estado === 'pendente').length;
+  const porPagar = lista.filter(e => !e.pago_em && e.data_vencimento && !NAO_PAGAVEL.includes(e.estado));
 
   return (
     <div>
       {atencao > 0 && (
         <div style={{ ...c.card, borderColor: '#854d0e', background: 'rgba(180,83,9,0.12)' }}>
           <p style={{ margin: 0, color: '#fde68a', fontSize: 14 }}>⚠️ Tens {atencao} encomenda(s) à espera de ti (proposta respondida ou pagamento por concluir).</p>
+        </div>
+      )}
+      {porPagar.length > 0 && (
+        <div style={{ ...c.card, borderColor: '#1d4ed8' }}>
+          <p style={{ margin: 0, color: '#bfdbfe', fontSize: 14 }}>
+            💶 Em aberto: {eur(porPagar.reduce((a, e) => a + e.total_cents, 0))} em {porPagar.length} encomenda(s) a prazo.
+            Próximo vencimento: {data(porPagar.map(e => e.data_vencimento!).sort()[0])}.
+          </p>
         </div>
       )}
       {lista.map(e => (
@@ -63,10 +78,13 @@ function Cartao({ enc, aberta, onToggle, onAtualizar }: { enc: Encomenda; aberta
   const [mensagem, setMensagem] = useState('');
   const [aEnviar, setAEnviar] = useState(false);
   const [erro, setErro] = useState('');
+  const [aPagar, setAPagar] = useState(false);
+  const pagavel = !enc.pago_em && !NAO_PAGAVEL.includes(enc.estado) && enc.total_cents > 0;
+  const refPendente = (enc.prod_parceiros_pagamentos ?? []).find(p => p.metodo === 'multibanco' && p.estado === 'pendente' && (!p.expira_em || new Date(p.expira_em) > new Date()));
   const emProposta = enc.estado === 'proposta' || enc.estado === 'proposta_respondida';
   const msgs = enc.mensagens ?? [];
 
-  async function acao(nome: 'aceitar' | 'responder' | 'recusar' | 'pagar') {
+  async function acao(nome: 'aceitar' | 'responder' | 'recusar') {
     setErro('');
     if (nome === 'responder' && !mensagem.trim()) { setErro('Escreve a tua mensagem.'); return; }
     if (nome === 'recusar' && !confirm('Recusar esta proposta? A encomenda fica cancelada.')) return;
@@ -78,8 +96,8 @@ function Cartao({ enc, aberta, onToggle, onAtualizar }: { enc: Encomenda; aberta
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Erro.');
-      if (json.url) { window.location.href = json.url; return; }
       setMensagem('');
+      if (json.pagar) { setAPagar(true); setAEnviar(false); return; }
       onAtualizar();
     } catch (e: any) { setErro(e.message); }
     setAEnviar(false);
@@ -144,8 +162,26 @@ function Cartao({ enc, aberta, onToggle, onAtualizar }: { enc: Encomenda; aberta
             )}
           </div>
 
-          {enc.estado === 'pendente' && enc.prazo_pagamento === 'pronto' && (
-            <button onClick={() => acao('pagar')} disabled={aEnviar} style={{ ...c.btn, marginBottom: 14 }}>💳 Pagar agora {eur(enc.total_cents)}</button>
+          {/* Pagamento */}
+          {enc.pago_em ? (
+            <p style={{ fontSize: 13, color: '#4ade80', margin: '0 0 14px' }}>✅ Paga a {data(enc.pago_em)}{enc.metodo_pago ? ` (${METODO[enc.metodo_pago] ?? enc.metodo_pago})` : ''}.</p>
+          ) : pagavel && (
+            <div style={{ marginBottom: 14 }}>
+              {refPendente && !aPagar && (
+                <div style={{ padding: 12, background: '#0f172a', borderRadius: 10, fontSize: 14, marginBottom: 8 }}>
+                  🏧 Referência Multibanco: entidade <strong>{refPendente.entidade}</strong> · ref. <strong>{refPendente.referencia?.replace(/(\d{3})(?=\d)/g, '$1 ')}</strong> · <strong>{eur(refPendente.valor_cents)}</strong>
+                  <div style={{ ...c.muted, fontSize: 12 }}>A confirmação é automática quando o pagamento chegar.</div>
+                </div>
+              )}
+              {aPagar ? (
+                <PagarEncomenda encomendaId={enc.id} numero={enc.numero} totalCents={enc.total_cents} telefone={enc.morada_envio?.telefone ?? ''}
+                  onPago={onAtualizar} onFechar={() => { setAPagar(false); onAtualizar(); }} />
+              ) : (
+                <button onClick={() => setAPagar(true)} style={c.btn}>
+                  {enc.estado === 'pendente' ? `💳 Pagar agora ${eur(enc.total_cents)}` : `💶 Pagar ${eur(enc.total_cents)} (MB WAY, Multibanco ou cartão)`}
+                </button>
+              )}
+            </div>
           )}
 
           {/* Conversa da proposta */}

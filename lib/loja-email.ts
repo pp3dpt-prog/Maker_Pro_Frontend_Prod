@@ -176,7 +176,7 @@ export async function avisoEncomendaParceiro(opts: {
       <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;background:#080c10;border-radius:14px;overflow:hidden">
         <div style="background:linear-gradient(135deg,#1d4ed8,#7c3aed);padding:24px">
           <h1 style="margin:0;color:#fff;font-size:19px;font-weight:800">${escapeHtml(opts.titulo)}</h1>
-          <p style="margin:6px 0 0;color:#dbeafe;font-size:14px">Encomenda de parceiro nº ${opts.numero}</p>
+          ${opts.numero ? `<p style="margin:6px 0 0;color:#dbeafe;font-size:14px">Encomenda de parceiro nº ${opts.numero}</p>` : ''}
         </div>
         <div style="padding:24px">
           <p style="color:#cbd5e1;font-size:15px;margin:0;white-space:pre-wrap">${escapeHtml(opts.texto)}</p>
@@ -187,7 +187,7 @@ export async function avisoEncomendaParceiro(opts: {
       from,
       to: paraAdmin ? adminEmail : opts.para,
       replyTo: opts.replyTo ?? (paraAdmin ? undefined : adminEmail),
-      subject: `[Parceiros] ${opts.titulo} — nº ${opts.numero}`,
+      subject: `[Parceiros] ${opts.titulo}${opts.numero ? ` — nº ${opts.numero}` : ''}`,
       html,
     });
   } catch (e) {
