@@ -40,6 +40,8 @@ export interface Artigo {
   preco_venda_cents: number | null; revenda: boolean; notas: string | null; ativo: boolean;
   stock: number; comprado_qtd: number; comprado_cents: number; custo_unit_cents: number | null;
   vendido_qtd: number; vendido_cents: number; uso_proprio_qtd: number; producao_qtd: number; perda_qtd: number;
+  custo_manual_cents: number | null; custo_compras_cents: number | null;
+  venda_direta: boolean; venda_indireta: boolean; produto_id: string | null;
 }
 
 export interface Movimento {
@@ -56,7 +58,7 @@ export const TIPO_MOV_LABEL: Record<string, string> = {
   producao: '🖨️ Produção', perda: '🗑️ Perda / oferta', ajuste: '⚖️ Ajuste',
 };
 
-export const CATEGORIAS_ARTIGO = ['filamento', 'tinta', 'material', 'embalagem', 'ferramenta', 'outro'];
+export const CATEGORIAS_ARTIGO = ['filamento', 'tinta', 'material', 'embalagem', 'ferramenta', 'produto', 'outro'];
 export const CATEGORIAS_DESPESA = ['filamento', 'tinta', 'material', 'embalagem', 'ferramenta', 'envios', 'software', 'publicidade', 'serviços', 'outro'];
 
 const dia = (iso: string | null | undefined) => (iso ?? new Date().toISOString()).slice(0, 10);
@@ -89,16 +91,19 @@ export async function carregarTudo() {
   const linhas: Linha[] = [];
 
   for (const e of encs) {
-    if (e.estado === 'cancelado') continue;
+    if (e.estado === 'cancelado' || e.estado === 'cancelada') continue;
+    // Propostas de parceiro ainda não são vendas
+    if (e.revendedor_id && ['proposta', 'proposta_respondida'].includes(e.estado)) continue;
     const c = porOrigem.get(`loja:${e.id}`);
     linhas.push({
       key: `loja:${e.id}`, origem: 'loja', origemId: e.id, tipo: 'receita', data: dia(e.created_at),
       entidade: e.morada_envio?.nome || emails[e.user_id] || '—',
-      descricao: `Encomenda #${e.numero}${e.codigo_usado ? ` · ${e.codigo_usado}` : ''}`,
-      categoria: 'loja', valorCents: e.total_cents ?? 0,
-      recebido: c?.recebido ?? ESTADOS_LOJA_PAGOS.includes(e.estado),
-      fatura: c?.fatura_estado ?? 'por_faturar', faturaNumero: c?.fatura_numero ?? null,
-      nif: e.nif ?? null, estadoOrigem: e.estado, link: '/admin/loja/encomendas', notas: c?.notas ?? null,
+      descricao: `${e.revendedor_id ? 'Parceiro · ' : ''}Encomenda #${e.numero}${e.codigo_usado ? ` · ${e.codigo_usado}` : ''}`,
+      categoria: e.revendedor_id ? 'parceiros' : 'loja', valorCents: e.total_cents ?? 0,
+      // Encomendas de parceiro: pagas quando têm pago_em (MB WAY, Multibanco, cartão ou marcada à mão)
+      recebido: c?.recebido ?? (ESTADOS_LOJA_PAGOS.includes(e.estado) || !!e.pago_em),
+      fatura: c?.fatura_estado ?? (e.revendedor_id && e.fatura_path ? 'emitida' : 'por_faturar'), faturaNumero: c?.fatura_numero ?? null,
+      nif: e.nif ?? null, estadoOrigem: e.estado, link: e.revendedor_id ? '/admin/revendedores?aba=encomendas' : '/admin/loja/encomendas', notas: c?.notas ?? null,
     });
   }
 
