@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
 import { apagarEncomendaFornecedor } from '@/lib/admin/apagar';
 import { CATEGORIAS_ARTIGO, CATEGORIAS_DESPESA, fmtQtd, paraCents, paraNum, type Artigo, type FaturaEstado } from './dados';
+import { confirmar, avisar } from '@/lib/admin/dialogo';
 
 type Linha = { id?: string; artigo_id: string | null; descricao: string | null; categoria: string | null; quantidade: number; total_cents: number; ordem: number };
 type Encomenda = {
@@ -171,14 +172,14 @@ function Detalhe({ enc, artigos, onChange }: { enc: Encomenda; artigos: Artigo[]
             </button>
             <button style={s.btnGhost} onClick={() => setEditar(true)}>Editar</button>
             <button style={s.btnDanger} disabled={busy}
-              onClick={() => { if (confirm('Cancelar esta encomenda?')) correr(() => supabase.from('prod_inv_encomendas').update({ estado: 'cancelada' }).eq('id', enc.id), '✓ Cancelada'); }}>
+              onClick={async () => { if (await confirmar('Cancelar esta encomenda?')) correr(() => supabase.from('prod_inv_encomendas').update({ estado: 'cancelada' }).eq('id', enc.id), '✓ Cancelada'); }}>
               Cancelar
             </button>
           </>
         )}
         {enc.estado === 'recebida' && (
           <button style={s.btnGhost} disabled={busy}
-            onClick={() => { if (confirm('Anular a receção? O stock e as despesas criadas são retirados e a encomenda volta a "encomendada".')) correr(() => supabase.rpc('anular_rececao_fornecedor', { p_id: enc.id }), '✓ Receção anulada'); }}>
+            onClick={async () => { if (await confirmar('Anular a receção? O stock e as despesas criadas são retirados e a encomenda volta a "encomendada".')) correr(() => supabase.rpc('anular_rececao_fornecedor', { p_id: enc.id }), '✓ Receção anulada'); }}>
             ↩ Anular receção
           </button>
         )}

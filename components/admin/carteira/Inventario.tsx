@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
 import { slugify } from '@/lib/loja';
+import { confirmar, avisar } from '@/lib/admin/dialogo';
 import {
   CATEGORIAS_ARTIGO, TIPO_MOV_LABEL, fmtQtd, paraCents, paraNum, nivelStock, avisoDe,
   type Artigo, type Movimento, type FaturaEstado, type NivelStock,
@@ -385,9 +386,9 @@ function FormMovimento({ artigo, onDone }: { artigo: Artigo; onDone: () => void 
 function ListaMovimentos({ artigo, movimentos, onChange }: { artigo: Artigo; movimentos: Movimento[]; onChange: () => void }) {
   if (movimentos.length === 0) return <p style={{ fontSize: 12, color: '#64748b' }}>Sem movimentos ainda.</p>;
   async function apagar(m: Movimento) {
-    if (!confirm('Apagar este movimento? O stock é recalculado e não dá para desfazer.')) return;
+    if (!await confirmar('Apagar este movimento? O stock é recalculado e não dá para desfazer.')) return;
     const { error } = await supabase.from('prod_inv_movimentos').delete().eq('id', m.id);
-    if (error) alert('Erro: ' + error.message); else onChange();
+    if (error) void avisar('Erro: ' + error.message); else onChange();
   }
   return (
     <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #1e293b', borderRadius: 10 }}>
