@@ -247,6 +247,9 @@ export default function Dashboard() {
           style={{ padding: '10px', background: 'transparent', color: '#f59e0b', border: '1px solid #451a00', borderRadius: '10px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', fontFamily: 'inherit', width: '100%', marginBottom: 8 }}>
           ⭐ Avaliar a PP3D
         </button>
+        <Link href="/update-password" style={{ display: 'block', textAlign: 'center', padding: '10px', marginBottom: 8, background: 'transparent', color: '#94a3b8', border: '1px solid #334155', borderRadius: '10px', fontSize: '13px', fontWeight: 'bold', textDecoration: 'none' }}>
+          🔑 Alterar palavra-passe
+        </Link>
         <form action="/api/auth/signout" method="POST" style={{ margin: 0 }}>
           <button type="submit"
             style={{ padding: '12px', background: 'transparent', color: '#f87171', border: '1px solid #451a1a', borderRadius: '10px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', fontFamily: 'inherit', width: '100%' }}>
