@@ -1,4 +1,5 @@
 import { createClient as createAdmin } from '@supabase/supabase-js';
+import TesteEmail from '@/components/admin/pedidos/TesteEmail';
 import Link from 'next/link';
 
 // Lê sempre da base de dados: sem isto o Next gera a página no deploy e os pedidos novos
@@ -55,6 +56,7 @@ export default async function AdminPedidosPage() {
             <p style={{ margin: '4px 0 0', color: '#8a96aa', fontSize: 14 }}>Todos os pedidos submetidos pelos clientes</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <TesteEmail />
             <Link href="/admin/pedidos/novo" style={{ padding: '9px 16px', background: '#1d4ed8', color: '#fff', borderRadius: 8, fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>➕ Novo registo</Link>
             <Link href="/admin" style={{ color: '#8a96aa', fontSize: 13, textDecoration: 'none' }}>← Painel admin</Link>
           </div>

@@ -5,6 +5,7 @@ import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { nomeSeguro } from '@/lib/parceirosFicheiros';
+import { REMETENTE_GERAL, remetenteReparacoes, temDominioProprio, emailAdmin } from '@/lib/remetentes';
 
 export const maxDuration = 60;
 
@@ -49,11 +50,11 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
   if (!key) return { ok: false, error: 'O envio de emails não está configurado (falta RESEND_API_KEY).' };
   if (!pedido.contacto_email) return { ok: false, error: 'O pedido não tem email de contacto.' };
 
-  const from = process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>';
+  const from = pedido.tipo_pedido === 'reparacao' ? remetenteReparacoes() : REMETENTE_GERAL();
   // Sem domínio próprio verificado no Resend só é possível enviar para o email da conta (admin):
   // nesse caso vai para o admin com aviso para reencaminhar, como no envio do orçamento.
-  const dominioProprio = !/resend\.dev/i.test(from);
-  const adminEmail = process.env.PEDIDOS_ADMIN_EMAIL || 'pp3d.pt@gmail.com';
+  const dominioProprio = temDominioProprio(from);
+  const adminEmail = emailAdmin();
   const para = dominioProprio ? pedido.contacto_email : adminEmail;
 
   const anexos: Anexo[] = nota.anexos ?? [];
@@ -91,7 +92,7 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
         <div style="color:#e2e8f0;font-size:15px;line-height:1.6;white-space:pre-wrap">${escapeHtml(nota.texto || '')}</div>
         ${anexar ? `<p style="color:#94a3b8;font-size:13px;margin:20px 0 0">📎 ${anexos.length} anexo${anexos.length > 1 ? 's' : ''} neste email.</p>` : ''}
         ${links ? `<p style="color:#94a3b8;font-size:13px;margin:20px 0 6px">📎 Anexos (links válidos 30 dias):</p><ul style="margin:0;padding-left:18px">${links}</ul>` : ''}
-        <p style="color:#64748b;font-size:13px;margin:28px 0 0">Para qualquer questão, basta responder a este email.<br>— PP3D · pp3d.pt</p>
+        <p style="color:#64748b;font-size:13px;margin:28px 0 0">Para qualquer questão, basta responder a este email.<br>— ${pedido.tipo_pedido === 'reparacao' ? 'PPtronica · ' : ''}PP3D · pp3d.pt</p>
       </div>
     </div>`;
 
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const b = await req.json().catch(() => ({}));
 
   const { data: pedido } = await admin.from('prod_pedidos_orcamento')
-    .select('id, contacto_email, contacto_nome, design_nome, equipamento').eq('id', id).maybeSingle();
+    .select('id, contacto_email, contacto_nome, design_nome, equipamento, tipo_pedido').eq('id', id).maybeSingle();
   if (!pedido) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
 
   // 1) URL assinada para carregar um anexo diretamente para o Storage
