@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import FormNewsletter from '@/components/newsletter/FormNewsletter';
 
 // Páginas com layout full-screen onde o footer não deve aparecer
 const FULLSCREEN_PATHS = ['/customizador', '/personalizar-imagem', '/admin'];
@@ -49,6 +50,17 @@ export default function Footer() {
               <Link key={l.name} href={l.href} style={linkStyle}>{l.name}</Link>
             ))}
           </nav>
+        </div>
+
+        {/* Newsletter de makers */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start', justifyContent: 'space-between', padding: '22px 0', borderTop: '1px solid #11192a' }}>
+          <div style={{ maxWidth: 360 }}>
+            <div style={{ color: '#f1f5f9', fontWeight: 800, fontSize: 15 }}>📰 Newsletter para makers</div>
+            <p style={{ color: '#94a3b8', fontSize: 13, margin: '6px 0 0', lineHeight: 1.6 }}>
+              Semanal: modelos novos, filamentos, notícias de impressão 3D e dicas de manutenção.
+            </p>
+          </div>
+          <FormNewsletter compacto />
         </div>
 
         {/* Documentos legais */}

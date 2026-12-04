@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/parceiros-lembretes",
       "schedule": "30 8 * * *"
+    },
+    {
+      "path": "/api/cron/newsletter-gerar",
+      "schedule": "0 7 * * 1"
     }
   ]
 }
