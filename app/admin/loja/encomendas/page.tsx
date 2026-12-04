@@ -42,7 +42,7 @@ export default function EncomendasAdminPage() {
 
   const fetchEncomendas = useCallback(async () => {
     setLoading(true);
-    let q = supabase.from('prod_loja_encomendas').select('*').order('created_at', { ascending: false });
+    let q = supabase.from('prod_loja_encomendas').select('*').is('revendedor_id', null).order('created_at', { ascending: false });
     if (filtro !== 'todos') q = q.eq('estado', filtro);
     const { data } = await q;
     const encs = (data ?? []) as Encomenda[];
@@ -125,6 +125,7 @@ export default function EncomendasAdminPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
           <h1 style={s.h1}>Encomendas</h1>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Link href="/admin/revendedores?aba=encomendas" style={s.btnGhost}>🤝 Encomendas de parceiros</Link>
             <select value={filtro} onChange={e => setFiltro(e.target.value)} style={{ ...s.input, width: 'auto', padding: '8px 12px' }}>
               <option value="todos">Todos os estados</option>
               {ESTADOS.map(e => <option key={e} value={e}>{e}</option>)}

@@ -2,8 +2,11 @@
 // Painel do Parceiro/Revendedor: catálogo, pedido por código ou a partir do catálogo,
 // notas de personalização por peça, custo/PVP/lucro em tempo real, portes, código de campanha
 // e prazo de pagamento. Pronto pagamento → segue para o Stripe no fim.
+// Separadores: Nova encomenda · Rascunhos (guardar e continuar depois) · As minhas encomendas · Ficheiros.
+// No fim pode encomendar ou pedir proposta (mensagem para a pp3d: revisão de preço, dúvidas…).
 import { useEffect, useMemo, useState } from 'react';
 import ParceiroFicheiros from '@/components/ParceiroFicheiros';
+import MinhasEncomendas from '@/components/parceiro/MinhasEncomendas';
 import { eur } from '@/lib/loja';
 import { calcularPedido, prazoLabel, type CodigoParceiro, type PortesParceiro, type Prazo } from '@/lib/revendedores';
 
@@ -19,6 +22,8 @@ type Revendedor = {
   nif: string | null;
 };
 type Linha = { key: string; produto_id: string; variante_id: string | null; quantidade: number; notas: string };
+type Rascunho = { id: string; nome: string; updated_at: string; dados: { linhas?: Omit<Linha, 'key'>[]; codigo?: string; prazo?: Prazo; morada?: Record<string, string>; nif?: string; notas?: string } };
+type Aba = 'nova' | 'rascunhos' | 'encomendas' | 'ficheiros';
 
 const c = {
   card: { padding: 22, background: '#1e293b', borderRadius: 16, border: '1px solid #334155', marginBottom: 20 } as const,
@@ -56,6 +61,15 @@ export default function PainelParceiro() {
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
 
+  const [aba, setAba] = useState<Aba>('nova');
+  const [rascunhos, setRascunhos] = useState<Rascunho[]>([]);
+  const [rascunhoId, setRascunhoId] = useState<string | null>(null);
+  const [rascunhoNome, setRascunhoNome] = useState('');
+  const [msgRascunho, setMsgRascunho] = useState('');
+  const [modoProposta, setModoProposta] = useState(false);
+  const [mensagemProposta, setMensagemProposta] = useState('');
+  const [versaoEncomendas, setVersaoEncomendas] = useState(0);
+
   useEffect(() => {
     (async () => {
       const res = await fetch('/api/parceiros/catalogo');
@@ -67,8 +81,61 @@ export default function PainelParceiro() {
       setMorada({ nome: m.nome ?? json.revendedor.nome_loja ?? '', morada: m.morada ?? '', codigo_postal: m.codigo_postal ?? '', cidade: m.cidade ?? '', telefone: m.telefone ?? '' });
       setNif(json.revendedor.nif ?? '');
       setACarregar(false);
+      carregarRascunhos();
     })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function carregarRascunhos() {
+    const res = await fetch('/api/parceiros/rascunhos');
+    if (res.ok) setRascunhos((await res.json()).rascunhos);
+  }
+
+  async function guardarRascunho() {
+    setMsgRascunho('');
+    if (!linhas.length) { setMsgRascunho('Adiciona pelo menos uma peça antes de guardar.'); return; }
+    const res = await fetch('/api/parceiros/rascunhos', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: rascunhoId ?? undefined,
+        nome: rascunhoNome,
+        dados: { linhas: linhas.map(({ key: _k, ...l }) => l), codigo: codigo?.codigo ?? codigoTxt, prazo, morada, nif, notas },
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { setMsgRascunho(json.error || 'Não foi possível guardar.'); return; }
+    setRascunhoId(json.id);
+    setMsgRascunho('Rascunho guardado. Podes continuar mais tarde em "Rascunhos".');
+    carregarRascunhos();
+  }
+
+  async function abrirRascunho(r: Rascunho) {
+    const d = r.dados ?? {};
+    const validas = (d.linhas ?? []).filter(l => porId[l.produto_id]);
+    setLinhas(validas.map(l => ({ ...l, key: novaKey() })));
+    setRascunhoId(r.id); setRascunhoNome(r.nome);
+    if (d.prazo && rev?.pagamentos.includes(d.prazo)) setPrazo(d.prazo);
+    if (d.morada) setMorada(m => ({ ...m, ...d.morada }));
+    if (d.nif != null) setNif(d.nif);
+    setNotas(d.notas ?? '');
+    setCodigoTxt(d.codigo ?? ''); setCodigo(null); setMsgCodigo('');
+    setSucesso(''); setErro(''); setModoProposta(false);
+    setMsgRascunho(validas.length < (d.linhas ?? []).length ? 'Algumas peças deste rascunho já não estão no teu catálogo e foram retiradas.' : '');
+    setAba('nova');
+    if (d.codigo) await aplicarCodigo(d.codigo);
+  }
+
+  async function apagarRascunho(r: Rascunho) {
+    if (!confirm(`Apagar o rascunho "${r.nome}"?`)) return;
+    await fetch(`/api/parceiros/rascunhos?id=${r.id}`, { method: 'DELETE' });
+    if (rascunhoId === r.id) { setRascunhoId(null); setRascunhoNome(''); }
+    carregarRascunhos();
+  }
+
+  function novaEncomenda() {
+    setLinhas([]); setRascunhoId(null); setRascunhoNome(''); setCodigo(null); setCodigoTxt(''); setMsgCodigo('');
+    setNotas(''); setMsgRascunho(''); setModoProposta(false); setMensagemProposta(''); setErro(''); setSucesso('');
+  }
 
   const porId = useMemo(() => Object.fromEntries(produtos.map(p => [p.id, p])), [produtos]);
   const pvpDe = (l: Linha) => {
@@ -99,34 +166,41 @@ export default function PainelParceiro() {
     setLinhas(prev => prev.map(l => l.key === key ? { ...l, ...patch } : l));
   }
 
-  async function aplicarCodigo() {
+  async function aplicarCodigo(valor?: string) {
     setMsgCodigo('');
-    if (!codigoTxt.trim()) { setCodigo(null); return; }
-    const res = await fetch('/api/parceiros/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo: codigoTxt }) });
+    const txt = (valor ?? codigoTxt).trim();
+    if (!txt) { setCodigo(null); return; }
+    const res = await fetch('/api/parceiros/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo: txt }) });
     const json = await res.json().catch(() => ({}));
     if (res.ok) { setCodigo(json.codigo); setMsgCodigo(json.codigo.descricao || 'Código aplicado.'); }
     else { setCodigo(null); setMsgCodigo(json.error || 'Código inválido.'); }
   }
 
-  async function encomendar() {
+  async function encomendar(acao: 'encomendar' | 'proposta') {
     setErro(''); setSucesso('');
     if (!linhas.length) { setErro('Adiciona pelo menos uma peça.'); return; }
     if (!prazo) { setErro('Escolhe a forma de pagamento.'); return; }
     if (!morada.nome || !morada.morada || !morada.codigo_postal || !morada.cidade) { setErro('Preenche a morada de envio.'); return; }
+    if (acao === 'proposta' && !mensagemProposta.trim()) { setErro('Escreve o que pretendes: revisão de preço, esclarecimento…'); return; }
     setAEnviar(true);
     try {
       const res = await fetch('/api/parceiros/pedido', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          acao, mensagem: mensagemProposta, rascunho_id: rascunhoId,
           itens: linhas.map(l => ({ produto_id: l.produto_id, variante_id: l.variante_id, quantidade: l.quantidade, notas: l.notas })),
           codigo: codigo?.codigo ?? '', prazo, morada, nif, notas,
         }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Não foi possível enviar a encomenda.');
+      if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o pedido.');
       if (json.tipo === 'pagamento' && json.url) { window.location.href = json.url; return; }
-      setSucesso(`Encomenda nº ${json.numero} registada (${prazoLabel(prazo)}). Podes acompanhá-la no separador Encomendas.`);
-      setLinhas([]); setCodigo(null); setCodigoTxt(''); setMsgCodigo(''); setNotas('');
+      novaEncomenda();
+      setSucesso(json.tipo === 'proposta'
+        ? `Pedido de proposta nº ${json.numero} enviado. A resposta da pp3d aparece em "As minhas encomendas".`
+        : `Encomenda nº ${json.numero} registada (${prazoLabel(prazo)}). Acompanha-a em "As minhas encomendas".`);
+      carregarRascunhos();
+      setVersaoEncomendas(v => v + 1);
     } catch (e: any) {
       setErro(e.message);
     }
@@ -144,8 +218,51 @@ export default function PainelParceiro() {
   const q = pesquisa.trim().toLowerCase();
   const visiveis = produtos.filter(p => !q || p.nome.toLowerCase().includes(q) || p.codigo.toLowerCase().includes(q));
 
+  const abas: { id: Aba; label: string }[] = [
+    { id: 'nova', label: rascunhoId ? `🧾 ${rascunhoNome || 'Rascunho'}` : '🧾 Nova encomenda' },
+    { id: 'rascunhos', label: `💾 Rascunhos${rascunhos.length ? ` (${rascunhos.length})` : ''}` },
+    { id: 'encomendas', label: '📦 As minhas encomendas' },
+    { id: 'ficheiros', label: '📁 Ficheiros da pp3d' },
+  ];
+
   return (
     <div>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 20, flexWrap: 'wrap' }}>
+        {abas.map(a => (
+          <button key={a.id} onClick={() => setAba(a.id)}
+            style={{ ...c.ghost, padding: '9px 14px', fontSize: 13, background: aba === a.id ? '#1d4ed8' : 'transparent', color: aba === a.id ? '#fff' : '#94a3b8', borderColor: aba === a.id ? '#1d4ed8' : '#334155' }}>
+            {a.label}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'rascunhos' && (
+        <div style={c.card}>
+          <h3 style={c.h3}>💾 Rascunhos guardados</h3>
+          {!rascunhos.length && <p style={{ ...c.muted, margin: 0 }}>Ainda não guardaste nenhum rascunho. Numa encomenda, usa &quot;Guardar rascunho&quot; para continuar mais tarde.</p>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {rascunhos.map(r => {
+              const n = (r.dados?.linhas ?? []).reduce((a, l) => a + (l.quantidade || 0), 0);
+              return (
+                <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: '#0f172a', borderRadius: 10, border: `1px solid ${rascunhoId === r.id ? '#1d4ed8' : '#1e293b'}` }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700 }}>{r.nome}</div>
+                    <div style={c.muted}>{n} peça(s) · guardado a {new Date(r.updated_at).toLocaleString('pt-PT')}</div>
+                  </div>
+                  <button onClick={() => abrirRascunho(r)} style={c.btn}>Continuar</button>
+                  <button onClick={() => apagarRascunho(r)} style={{ ...c.ghost, color: '#f87171', borderColor: '#451a1a' }}>Apagar</button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {aba === 'encomendas' && <MinhasEncomendas key={versaoEncomendas} />}
+      {aba === 'ficheiros' && <ParceiroFicheiros modo="parceiro" />}
+
+      {aba === 'nova' && <>
+      {sucesso && <div style={{ ...c.card, borderColor: '#166534' }}><p style={{ margin: 0, color: '#4ade80' }}>{sucesso}</p></div>}
       {/* Condições */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 20 }}>
         <Info titulo="O TEU DESCONTO" valor={`${rev!.desconto_percent}% sobre o PVP`} cor="#4ade80" />
@@ -238,7 +355,6 @@ export default function PainelParceiro() {
             </div>
           </div>
 
-          <ParceiroFicheiros modo="parceiro" />
         </div>
 
         {/* Resumo */}
@@ -263,7 +379,7 @@ export default function PainelParceiro() {
               <label style={lbl}>Código de campanha</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input value={codigoTxt} onChange={e => setCodigoTxt(e.target.value)} onKeyDown={e => e.key === 'Enter' && aplicarCodigo()} style={{ ...c.input, textTransform: 'uppercase' }} />
-                <button onClick={aplicarCodigo} style={c.ghost}>Aplicar</button>
+                <button onClick={() => aplicarCodigo()} style={c.ghost}>Aplicar</button>
               </div>
               {msgCodigo && <p style={{ fontSize: 12, color: codigo ? '#fbbf24' : '#f87171', margin: '6px 0 0' }}>{msgCodigo}</p>}
             </div>
@@ -295,14 +411,47 @@ export default function PainelParceiro() {
             </div>
 
             {erro && <p style={{ color: '#f87171', fontSize: 13, margin: '12px 0 0' }}>{erro}</p>}
-            {sucesso && <p style={{ color: '#4ade80', fontSize: 13, margin: '12px 0 0' }}>{sucesso}</p>}
-            <button onClick={encomendar} disabled={aEnviar || !linhas.length}
-              style={{ ...c.btn, width: '100%', marginTop: 14, padding: 13, opacity: aEnviar || !linhas.length ? 0.6 : 1 }}>
-              {aEnviar ? 'A enviar…' : prazo === 'pronto' ? `Encomendar e pagar ${eur(resumo.total_cents)}` : `Encomendar (${prazoLabel(prazo)})`}
-            </button>
+
+            {!modoProposta ? (
+              <>
+                <button onClick={() => encomendar('encomendar')} disabled={aEnviar || !linhas.length}
+                  style={{ ...c.btn, width: '100%', marginTop: 14, padding: 13, opacity: aEnviar || !linhas.length ? 0.6 : 1 }}>
+                  {aEnviar ? 'A enviar…' : prazo === 'pronto' ? `Encomendar e pagar ${eur(resumo.total_cents)}` : `Encomendar (${prazoLabel(prazo)})`}
+                </button>
+                <button onClick={() => { setModoProposta(true); setErro(''); }} disabled={!linhas.length}
+                  style={{ ...c.ghost, width: '100%', marginTop: 8, padding: 11, fontSize: 13, color: '#fbbf24', borderColor: '#854d0e', opacity: linhas.length ? 1 : 0.6 }}>
+                  💬 Pedir proposta em vez de encomendar
+                </button>
+              </>
+            ) : (
+              <div style={{ marginTop: 14 }}>
+                <label style={lbl}>O que pretendes da pp3d?</label>
+                <textarea value={mensagemProposta} onChange={e => setMensagemProposta(e.target.value)} rows={4} maxLength={3000} autoFocus
+                  placeholder="Ex.: Para 50 unidades conseguem melhor preço? / Dá para fazer a peça PP-003 em dourado?"
+                  style={{ ...c.input, resize: 'vertical' }} />
+                <button onClick={() => encomendar('proposta')} disabled={aEnviar}
+                  style={{ ...c.btn, width: '100%', marginTop: 8, padding: 12, background: '#b45309' }}>
+                  {aEnviar ? 'A enviar…' : 'Enviar pedido de proposta'}
+                </button>
+                <button onClick={() => setModoProposta(false)} style={{ ...c.ghost, width: '100%', marginTop: 6 }}>Voltar</button>
+                <p style={{ fontSize: 12, color: '#8a96aa', margin: '8px 0 0' }}>Não é uma encomenda: a pp3d responde e tu decides se aceitas.</p>
+              </div>
+            )}
+
+            <div style={{ borderTop: '1px solid #334155', margin: '16px 0 12px' }} />
+            <label style={lbl}>Guardar para continuar depois</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input value={rascunhoNome} onChange={e => setRascunhoNome(e.target.value)} placeholder="Nome do rascunho" style={c.input} />
+              <button onClick={guardarRascunho} style={c.ghost}>💾 Guardar</button>
+            </div>
+            {msgRascunho && <p style={{ fontSize: 12, color: '#93c5fd', margin: '6px 0 0' }}>{msgRascunho}</p>}
+            {(rascunhoId || linhas.length > 0) && (
+              <button onClick={novaEncomenda} style={{ ...c.ghost, width: '100%', marginTop: 8 }}>Limpar e começar outra</button>
+            )}
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }

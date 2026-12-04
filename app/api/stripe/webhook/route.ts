@@ -79,8 +79,13 @@ export async function POST(req: NextRequest) {
         if (tipo === 'loja') {
           const encomendaId = session.metadata?.encomenda_id;
           if (encomendaId) {
+            // Encomendas de parceiro seguem o seu próprio ciclo: paga → 'submetida' (a pp3d marca rececionada)
+            const { data: encRev } = await admin.from('prod_loja_encomendas')
+              .select('revendedor_id').eq('id', encomendaId).maybeSingle();
             await admin.from('prod_loja_encomendas')
-              .update({ estado: 'pago', payment_ref: session.id })
+              .update(encRev?.revendedor_id
+                ? { estado: 'submetida', payment_ref: session.id, pago_em: new Date().toISOString(), estado_atualizado_em: new Date().toISOString() }
+                : { estado: 'pago', payment_ref: session.id })
               .eq('id', encomendaId);
 
             const { data: itens } = await admin

@@ -121,6 +121,7 @@ export default function Dashboard() {
           .from('prod_loja_encomendas')
           .select('id, numero, created_at, estado, entrega, total_cents, codigo_rastreio, transportadora, url_rastreio, prazo_pagamento, data_vencimento')
           .eq('user_id', user_id)
+          .is('revendedor_id', null)
           .order('created_at', { ascending: false });
         if (encomendasData) setEncomendas(encomendasData as Encomenda[]);
 

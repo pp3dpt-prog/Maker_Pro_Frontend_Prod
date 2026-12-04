@@ -134,3 +134,32 @@ export async function validarCodigo(admin: SupabaseClient, codigo: string, userI
     produto_ids: data.produto_ids ?? [],
   };
 }
+
+/** Sessão Stripe de pronto pagamento para uma encomenda de parceiro (o webhook 'loja' confirma). */
+export async function sessaoPagamentoParceiro(opts: {
+  encomendaId: string; email: string; userId: string; nome: string; nif: string | null; codigo: string | null;
+  itens: { nome: string; unit_cents: number; quantidade: number }[]; portes_cents: number;
+}): Promise<{ id: string; url: string | null }> {
+  const Stripe = (await import('stripe')).default;
+  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://pp3d.pt';
+  const line_items = opts.itens.filter(i => i.unit_cents > 0).map(i => ({
+    price_data: { currency: 'eur', unit_amount: i.unit_cents, product_data: { name: i.nome } },
+    quantity: i.quantidade,
+  }));
+  if (opts.portes_cents > 0) {
+    line_items.push({ price_data: { currency: 'eur', unit_amount: opts.portes_cents, product_data: { name: 'Portes de envio' } }, quantity: 1 });
+  }
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    payment_method_types: ['card'],
+    line_items,
+    customer_email: opts.email,
+    client_reference_id: opts.userId,
+    metadata: { tipo: 'loja', encomenda_id: opts.encomendaId, user_id: opts.userId, nome_completo: opts.nome, nif: opts.nif || '', codigo: opts.codigo || '' },
+    success_url: `${siteUrl}/checkout-loja/sucesso?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${siteUrl}/dashboard?tab=parceiro`,
+    locale: 'pt',
+  });
+  return { id: session.id, url: session.url };
+}

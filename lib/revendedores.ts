@@ -119,10 +119,30 @@ export function calcularPedido(
   };
 }
 
-/** Data de vencimento (AAAA-MM-DD) a partir de hoje. */
-export function dataVencimento(prazo: Prazo, hoje = new Date()): string | null {
-  if (prazo === 'pronto') return null;
-  const d = new Date(hoje);
+// ── Estados das encomendas de parceiro ──────────────────────────────────────
+export const ESTADOS_PARCEIRO: Record<string, { label: string; cor: string; descricao: string }> = {
+  proposta: { label: 'Proposta pedida', cor: '#fbbf24', descricao: 'A aguardar resposta da pp3d.' },
+  proposta_respondida: { label: 'Proposta respondida', cor: '#f59e0b', descricao: 'A pp3d respondeu — aceita ou pede nova revisão.' },
+  pendente: { label: 'Aguarda pagamento', cor: '#60a5fa', descricao: 'Pronto pagamento por concluir.' },
+  submetida: { label: 'Submetida', cor: '#94a3b8', descricao: 'Recebemos o teu pedido.' },
+  rececionada: { label: 'Rececionada', cor: '#2dd4bf', descricao: 'A pp3d confirmou a encomenda.' },
+  faturada: { label: 'Faturada', cor: '#38bdf8', descricao: 'Fatura emitida.' },
+  em_preparacao: { label: 'Em preparação', cor: '#a78bfa', descricao: 'Em produção.' },
+  suspensa: { label: 'Suspensa', cor: '#f97316', descricao: 'Encomenda parada — vê o motivo.' },
+  enviada: { label: 'Enviada', cor: '#818cf8', descricao: 'A caminho. O prazo de pagamento começa a contar.' },
+  entregue: { label: 'Entregue', cor: '#4ade80', descricao: 'Entregue.' },
+  cancelada: { label: 'Cancelada', cor: '#f87171', descricao: 'Encomenda cancelada.' },
+};
+
+/** Estados que o admin escolhe à mão (por esta ordem). */
+export const ESTADOS_ADMIN = ['rececionada', 'faturada', 'em_preparacao', 'suspensa', 'enviada', 'entregue', 'cancelada'] as const;
+
+export type Mensagem = { de: 'parceiro' | 'pp3d'; texto: string; em: string; total_cents?: number | null };
+
+/** Vencimento: data de envio + dias do prazo (null em pronto pagamento). */
+export function vencimentoDesde(prazo: string | null | undefined, envio: Date): string | null {
+  if (!prazo || prazo === 'pronto') return null;
+  const d = new Date(envio);
   d.setDate(d.getDate() + Number(prazo));
   return d.toISOString().slice(0, 10);
 }
