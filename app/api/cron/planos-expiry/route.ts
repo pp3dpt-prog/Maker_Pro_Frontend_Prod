@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
       await resend.emails.send({
         from: process.env.RESEND_FROM_EMAIL || 'PP3D <onboarding@resend.dev>',
         to:      destinatario,
-        replyTo: perfil.email,
+        replyTo: destinatario === perfil.email ? (process.env.PP3D_REPLY_EMAIL || adminEmail) : perfil.email,
         subject: diasRestantes <= 7
           ? `🚨 O teu plano ${planoNome} expira em ${diasRestantes} dia${diasRestantes !== 1 ? 's' : ''}!`
           : `⏰ Lembrete: o teu plano ${planoNome} expira em ${diasRestantes} dias`,

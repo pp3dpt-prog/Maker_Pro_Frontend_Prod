@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 
-type Resultado = { uso: string; from: string; env: string; dominioProprio: boolean; ok: boolean; erro: string | null };
+type Resultado = { uso: string; from: string; replyTo: string; env: string; dominioProprio: boolean; ok: boolean; erro: string | null };
 
 export default function TesteEmail() {
   const [aTestar, setATestar] = useState(false);
@@ -29,6 +29,7 @@ export default function TesteEmail() {
               <div key={r.uso} style={{ marginBottom: 10 }}>
                 <div style={{ color: r.ok ? '#86efac' : '#f87171', fontWeight: 700 }}>{r.ok ? '✓' : '✗'} {r.uso}</div>
                 <div style={{ color: '#94a3b8' }}>{r.from} <span style={{ color: '#64748b' }}>· {r.env}</span></div>
+                <div style={{ color: '#64748b' }}>Respostas → {r.replyTo}</div>
                 {!r.dominioProprio && <div style={{ color: '#fbbf24' }}>⚠️ Usa resend.dev — só entrega ao email da conta Resend, não aos clientes.</div>}
                 {r.erro && <div style={{ color: '#f87171' }}>{r.erro}</div>}
               </div>

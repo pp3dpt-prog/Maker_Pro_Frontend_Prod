@@ -5,7 +5,7 @@ import { Resend } from 'resend';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { nomeSeguro } from '@/lib/parceirosFicheiros';
-import { REMETENTE_GERAL, remetenteReparacoes, temDominioProprio, emailAdmin } from '@/lib/remetentes';
+import { remetente, marcaDoPedido, temDominioProprio, emailAdmin } from '@/lib/remetentes';
 
 export const maxDuration = 60;
 
@@ -50,7 +50,7 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
   if (!key) return { ok: false, error: 'O envio de emails não está configurado (falta RESEND_API_KEY).' };
   if (!pedido.contacto_email) return { ok: false, error: 'O pedido não tem email de contacto.' };
 
-  const from = pedido.tipo_pedido === 'reparacao' ? remetenteReparacoes() : REMETENTE_GERAL();
+  const { from, replyTo: responderA } = remetente(marcaDoPedido(pedido));
   // Sem domínio próprio verificado no Resend só é possível enviar para o email da conta (admin):
   // nesse caso vai para o admin com aviso para reencaminhar, como no envio do orçamento.
   const dominioProprio = temDominioProprio(from);
@@ -101,7 +101,7 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
     const { error } = await resend.emails.send({
       from,
       to: para,
-      replyTo: dominioProprio ? adminEmail : pedido.contacto_email,
+      replyTo: dominioProprio ? responderA : pedido.contacto_email,
       subject: dominioProprio ? `PP3D — ${titulo}` : `[REENCAMINHAR a ${pedido.contacto_email}] PP3D — ${titulo}`,
       html,
       ...(attachments.length ? { attachments } : {}),
