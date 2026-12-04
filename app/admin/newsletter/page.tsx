@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { confirmar } from '@/lib/admin/dialogo';
 import type { Secao } from '@/lib/newsletter';
 
-type Edicao = { id: string; assunto: string; preheader: string | null; secoes: Secao[]; estado: string; semana: string | null; destinos: string[] | null; enviados: number | null; enviada_em: string | null; created_at: string };
+type Edicao = { id: string; assunto: string; preheader: string | null; secoes: Secao[]; estado: string; semana: string | null; destinos: string[] | null; enviados: number | null; total: number | null; enviada_em: string | null; created_at: string };
 type Subscritor = { id: string; email: string; nome: string | null; estado: string; origem: string | null; created_at: string };
-type Dados = { edicoes: Edicao[]; subscritores: Subscritor[]; contagens: { contas: number; subscritores: number; ambas: number }; listas: Record<string, string> };
+type Dados = { edicoes: Edicao[]; subscritores: Subscritor[]; contagens: { contas: number; subscritores: number; ambas: number }; listas: Record<string, string>; limite: { diario: number; hoje: number } };
 
 const c = {
   page: { minHeight: '100vh', background: '#080c10', color: '#f1f5f9', fontFamily: 'Inter, Arial, sans-serif', padding: '32px 24px' } as React.CSSProperties,
@@ -77,10 +77,15 @@ export default function NewsletterAdmin() {
     if (!edit || !d) return;
     if (!destinos.length) { setMsg({ ok: false, txt: 'Escolhe pelo menos uma lista.' }); return; }
     const total = destinos.length === 2 ? d.contagens.ambas : destinos[0] === 'contas' ? d.contagens.contas : d.contagens.subscritores;
-    if (!await confirmar(`Enviar "${edit.assunto}" a ${total} pessoa${total === 1 ? '' : 's'} (${destinos.map(x => d.listas[x]).join(' + ')})?\n\nDepois de enviada não dá para desfazer.`, { ok: 'Enviar newsletter' })) return;
+    const hoje = Math.max(0, d.limite.diario - d.limite.hoje);
+    const dias = total > hoje ? 1 + Math.ceil((total - hoje) / d.limite.diario) : 1;
+    const plano = total > hoje ? `\n\nLimite: ${d.limite.diario} por dia. Hoje seguem ${hoje}; o resto vai nos ${dias - 1} dia${dias - 1 === 1 ? '' : 's'} seguinte${dias - 1 === 1 ? '' : 's'} (às 8h).` : '';
+    if (!await confirmar(`Enviar "${edit.assunto}" a ${total} pessoa${total === 1 ? '' : 's'} (${destinos.map(x => d.listas[x]).join(' + ')})?${plano}\n\nDepois de enviada não dá para desfazer.`, { ok: 'Enviar newsletter' })) return;
     await post({ acao: 'guardar', id: edit.id, assunto: edit.assunto, preheader: edit.preheader, secoes: edit.secoes });
     const r = await post({ acao: 'enviar', id: edit.id, destinos });
-    setMsg(r.ok ? { ok: true, txt: `✓ Enviada a ${r.j.enviados} de ${r.j.total} pessoas.${r.j.erros?.length ? ` Falhas: ${r.j.erros[0]}` : ''}` } : { ok: false, txt: r.j.error });
+    setMsg(r.ok ? { ok: true, txt: r.j.enviadosHoje >= r.j.total
+      ? `✓ Enviada a ${r.j.total} pessoas.`
+      : `✓ Hoje seguiram ${r.j.enviadosHoje} de ${r.j.total}. O resto segue automaticamente nos próximos dias (${r.j.limite} por dia, às 8h).${r.j.erros?.length ? ` Aviso: ${r.j.erros[0]}` : ''}` } : { ok: false, txt: r.j.error });
     await carregar();
   });
 
@@ -134,7 +139,7 @@ export default function NewsletterAdmin() {
                   style={{ display: 'block', width: '100%', textAlign: 'left', background: e.id === selId ? '#1e293b' : 'transparent', border: 'none', borderRadius: 8, padding: '10px', cursor: 'pointer', color: '#f1f5f9', marginBottom: 4 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.35 }}>{e.assunto}</div>
                   <div style={{ fontSize: 11, color: e.estado === 'enviada' ? '#86efac' : '#fbbf24', marginTop: 4 }}>
-                    {e.estado === 'enviada' ? `✓ Enviada ${data(e.enviada_em!)} · ${e.enviados ?? 0}` : `Rascunho · ${data(e.created_at)}`}
+                    {e.estado === 'enviada' ? `✓ Enviada ${data(e.enviada_em!)} · ${e.enviados ?? 0}` : e.estado === 'a_enviar' ? `⏳ A enviar · ${e.enviados ?? 0} de ${e.total ?? '?'}` : `Rascunho · ${data(e.created_at)}`}
                   </div>
                 </button>
               ))}
@@ -175,7 +180,8 @@ export default function NewsletterAdmin() {
               <div>
                 {rascunho ? (
                   <div style={c.card}>
-                    <div style={{ fontWeight: 800, marginBottom: 10 }}>Enviar para</div>
+                    <div style={{ fontWeight: 800, marginBottom: 4 }}>Enviar para</div>
+                    <div style={{ fontSize: 12, color: '#8a96aa', marginBottom: 10 }}>Limite de {d.limite.diario} emails por dia ({Math.max(0, d.limite.diario - d.limite.hoje)} disponíveis hoje). Se forem mais, o resto segue nos dias seguintes, às 8h.</div>
                     {Object.entries(d.listas).map(([k, nome]) => (
                       <label key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, color: '#cbd5e1', marginBottom: 6 }}>
                         <input type="checkbox" checked={destinos.includes(k)} onChange={e => setDestinos(x => e.target.checked ? [...x, k] : x.filter(y => y !== k))} />
@@ -188,9 +194,15 @@ export default function NewsletterAdmin() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ ...c.card, color: '#86efac', fontSize: 14 }}>
-                    ✓ Enviada a {edit.enviados ?? 0} pessoas em {edit.enviada_em ? data(edit.enviada_em) : '—'} ({(edit.destinos ?? []).map(x => d.listas[x] ?? x).join(' + ')}).
-                  </div>
+                  edit.estado === 'a_enviar' ? (
+                    <div style={{ ...c.card, color: '#fbbf24', fontSize: 14 }}>
+                      ⏳ A enviar: {edit.enviados ?? 0} de {edit.total ?? '?'} já receberam ({(edit.destinos ?? []).map(x => d.listas[x] ?? x).join(' + ')}). O resto segue automaticamente, {d.limite.diario} por dia, às 8h.
+                    </div>
+                  ) : (
+                    <div style={{ ...c.card, color: '#86efac', fontSize: 14 }}>
+                      ✓ Enviada a {edit.enviados ?? 0} pessoas em {edit.enviada_em ? data(edit.enviada_em) : '—'} ({(edit.destinos ?? []).map(x => d.listas[x] ?? x).join(' + ')}).
+                    </div>
+                  )
                 )}
                 <iframe key={`${edit.id}-${versao}`} src={`/api/admin/newsletter/preview?id=${edit.id}&v=${versao}`} title="Pré-visualização"
                   style={{ width: '100%', height: 900, border: '1px solid #1e293b', borderRadius: 14, background: '#05080c' }} />
