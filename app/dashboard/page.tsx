@@ -52,6 +52,13 @@ type PedidoReparacao = {
   created_at: string;
 };
 
+type NotaReparacao = {
+  id: string;
+  texto: string;
+  criado_em: string;
+  anexos: { nome: string; tipo: string; url: string | null }[];
+};
+
 const ESTADO_ENCOMENDA: Record<string, { label: string; cor: string }> = {
   orcamento: { label: 'A orçamentar', cor: '#fbbf24' },
   aguarda_pagamento: { label: 'Aguarda pagamento', cor: '#60a5fa' },
@@ -82,6 +89,7 @@ export default function Dashboard() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [encomendas, setEncomendas] = useState<Encomenda[]>([]);
   const [reparacoes, setReparacoes] = useState<PedidoReparacao[]>([]);
+  const [notasRep, setNotasRep] = useState<Record<string, NotaReparacao[]>>({});
   const [loading, setLoading] = useState(true);
   const [showReview, setShowReview] = useState(false);
   const [respondendo, setRespondendo] = useState<string | null>(null);
@@ -132,6 +140,10 @@ export default function Dashboard() {
           .eq('tipo_pedido', 'reparacao')
           .order('created_at', { ascending: false });
         if (reparacoesData) setReparacoes(reparacoesData as PedidoReparacao[]);
+        if (reparacoesData?.length) {
+          fetch('/api/conta/reparacoes/notas').then(r => (r.ok ? r.json() : null))
+            .then(j => { if (j?.notas) setNotasRep(j.notas); }).catch(() => {});
+        }
       } catch (_) {
         // erro de rede — não bloquear o loading
       }
@@ -506,6 +518,35 @@ export default function Dashboard() {
                           style={{ padding: '10px 18px', borderRadius: 10, background: 'transparent', color: '#f87171', border: '1px solid #451a1a', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                           Recusar
                         </button>
+                      </div>
+                    </div>
+                  )}
+                  {(notasRep[rep.id]?.length ?? 0) > 0 && (
+                    <div style={{ marginTop: 16, borderTop: '1px solid #334155', paddingTop: 14 }}>
+                      <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>📋 Registo da reparação</p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        {notasRep[rep.id].map(n => (
+                          <div key={n.id} style={{ borderLeft: '3px solid #3b82f6', paddingLeft: 12 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>
+                              {new Date(n.criado_em).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                            </div>
+                            {n.texto && <div style={{ marginTop: 4, fontSize: 14, color: '#e2e8f0', whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{n.texto}</div>}
+                            {n.anexos.length > 0 && (
+                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                                {n.anexos.map((a, k) => a.tipo.startsWith('image/') && a.url ? (
+                                  <a key={k} href={a.url} target="_blank" rel="noreferrer" title={a.nome}>
+                                    <img src={a.url} alt={a.nome} style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 8, border: '1px solid #334155' }} />
+                                  </a>
+                                ) : (
+                                  <a key={k} href={a.url ?? undefined} target="_blank" rel="noreferrer"
+                                    style={{ fontSize: 12, color: '#93c5fd', padding: '6px 10px', border: '1px solid #334155', borderRadius: 8, textDecoration: 'none' }}>
+                                    📎 {a.nome}
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}

@@ -109,7 +109,7 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
-  await admin.from('prod_orcamento_notas').update({ enviado_em: new Date().toISOString(), enviado_para: para }).eq('id', nota.id);
+  await admin.from('prod_orcamento_notas').update({ enviado_em: new Date().toISOString(), enviado_para: para, visivel_cliente: true }).eq('id', nota.id);
   return { ok: true, para, aviso: dominioProprio ? undefined : `Foi para ${para} com aviso para reencaminhares ao cliente (domínio do email ainda não verificado).` };
 }
 
@@ -152,7 +152,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!texto && !anexos.length) return NextResponse.json({ error: 'Escreve uma nota ou junta um anexo.' }, { status: 400 });
     const criado_em = b.data ? new Date(`${b.data}T12:00:00`).toISOString() : undefined;
     const { data: nota, error } = await admin.from('prod_orcamento_notas')
-      .insert({ pedido_id: id, texto, anexos, ...(criado_em ? { criado_em } : {}) }).select('*').single();
+      .insert({ pedido_id: id, texto, anexos, visivel_cliente: !!b.visivel_cliente, ...(criado_em ? { criado_em } : {}) }).select('*').single();
     if (error || !nota) return NextResponse.json({ error: error?.message ?? 'Erro ao guardar.' }, { status: 500 });
     if (!b.enviar) return NextResponse.json({ ok: true });
     const r = await enviarNota(admin, pedido, nota);
@@ -165,6 +165,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!nota) return NextResponse.json({ error: 'Nota não encontrada.' }, { status: 404 });
     const r = await enviarNota(admin, pedido, nota);
     return r.ok ? NextResponse.json({ ok: true, enviadoPara: r.para, aviso: r.aviso }) : NextResponse.json({ error: r.error }, { status: 502 });
+  }
+
+  // 3b) Mostrar / ocultar a nota no dashboard do cliente
+  if (b.acao === 'visibilidade') {
+    const { error } = await admin.from('prod_orcamento_notas').update({ visivel_cliente: !!b.visivel }).eq('id', b.nota_id).eq('pedido_id', id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
   }
 
   // 4) Apagar nota (e os anexos no Storage)

@@ -18,7 +18,7 @@ export const ESTADOS_PEDIDO: { valor: string; label: string }[] = [
 const labelEstado = (v: string) => ESTADOS_PEDIDO.find(e => e.valor === v)?.label ?? v;
 
 type Anexo = { path: string; nome: string; tipo: string; tamanho: number; url: string | null };
-type Nota = { id: string; texto: string; anexos: Anexo[]; enviado_em: string | null; enviado_para: string | null; criado_em: string };
+type Nota = { id: string; texto: string; anexos: Anexo[]; enviado_em: string | null; enviado_para: string | null; visivel_cliente: boolean; criado_em: string };
 
 const input: React.CSSProperties = {
   width: '100%', background: '#080c10', border: '1px solid #1e293b', borderRadius: 8,
@@ -61,6 +61,7 @@ export default function NotasPedido({ pedidoId, emailCliente, atualizar }: { ped
   const [texto, setTexto] = useState('');
   const [data, setData] = useState(hoje());
   const [ficheiros, setFicheiros] = useState<File[]>([]);
+  const [visivel, setVisivel] = useState(true);
   const [aGuardar, setAGuardar] = useState<'' | 'guardar' | 'enviar'>('');
   const [aEnviar, setAEnviar] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; txt: string } | null>(null);
@@ -98,7 +99,7 @@ export default function NotasPedido({ pedidoId, emailCliente, atualizar }: { ped
         if (error) throw new Error(`Erro ao carregar "${f.name}": ${error.message}`);
         anexos.push({ path: prep.json.path, nome: f.name, tipo: f.type, tamanho: f.size });
       }
-      const r = await post({ acao: 'criar', texto, anexos, data, enviar });
+      const r = await post({ acao: 'criar', texto, anexos, data, enviar, visivel_cliente: visivel || enviar });
       if (!r.ok) throw new Error(r.json.error || 'Erro ao guardar a nota.');
       setMsg(resultadoEnvio(r.json));
       setTexto(''); setFicheiros([]); setData(hoje());
@@ -118,6 +119,12 @@ export default function NotasPedido({ pedidoId, emailCliente, atualizar }: { ped
     const r = await post({ acao: 'enviar', nota_id: n.id });
     setAEnviar(null);
     setMsg(r.ok ? resultadoEnvio(r.json) : { ok: false, txt: r.json.error || 'Erro ao enviar.' });
+    carregar();
+  }
+
+  async function alternarVisivel(n: Nota) {
+    const r = await post({ acao: 'visibilidade', nota_id: n.id, visivel: !n.visivel_cliente });
+    if (!r.ok) setMsg({ ok: false, txt: r.json.error || 'Erro.' });
     carregar();
   }
 
@@ -148,6 +155,10 @@ export default function NotasPedido({ pedidoId, emailCliente, atualizar }: { ped
           </div>
         )}
       </div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#cbd5e1', marginTop: 12 }}>
+        <input type="checkbox" checked={visivel} onChange={e => setVisivel(e.target.checked)} />
+        Mostrar no dashboard do cliente (registo da reparação)
+      </label>
       <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
         <button type="button" disabled={ocupado} onClick={() => guardar(false)} style={btn('#93c5fd', false)}>
           {aGuardar === 'guardar' ? 'A guardar…' : '💾 Guardar nota'}
@@ -172,11 +183,18 @@ export default function NotasPedido({ pedidoId, emailCliente, atualizar }: { ped
                     ✉️ Enviada {new Date(n.enviado_em).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     {n.enviado_para && n.enviado_para !== emailCliente ? ` (para ${n.enviado_para}, reencaminhar)` : ''}
                   </span>
-                : <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#1e293b', color: '#94a3b8' }}>Interna</span>}
+                : n.visivel_cliente
+                  ? <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#14532d', color: '#86efac' }}>👁 No dashboard do cliente</span>
+                  : <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#1e293b', color: '#94a3b8' }}>Interna</span>}
+              {n.enviado_em && n.visivel_cliente && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#14532d', color: '#86efac' }}>👁 No dashboard</span>}
               <span style={{ flex: 1 }} />
               <button type="button" disabled={aEnviar === n.id} onClick={() => enviar(n)}
                 style={{ background: 'none', border: 'none', color: '#93c5fd', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                 {aEnviar === n.id ? 'A enviar…' : n.enviado_em ? 'Reenviar' : '✉️ Enviar ao cliente'}
+              </button>
+              <button type="button" onClick={() => alternarVisivel(n)}
+                style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                {n.visivel_cliente ? 'Ocultar ao cliente' : '👁 Mostrar ao cliente'}
               </button>
               <button type="button" onClick={() => apagar(n)} title="Apagar nota"
                 style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: 14 }}>🗑</button>

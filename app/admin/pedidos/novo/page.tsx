@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ESTADOS_PEDIDO } from '@/components/admin/pedidos/NotasPedido';
+import { avisar } from '@/lib/admin/dialogo';
 
 const input: React.CSSProperties = {
   width: '100%', background: '#080c10', border: '1px solid #1e293b', borderRadius: 8,
@@ -59,6 +60,7 @@ function NovoRegisto() {
     const j = await res.json().catch(() => ({}));
     setAGuardar(false);
     if (!res.ok) { setErro(j.error || 'Erro ao criar o registo.'); return; }
+    if (j.semConta) await avisar(`Registo criado. Não há nenhuma conta no pp3d.pt com o email ${f.contacto_email || '(sem email)'}, por isso este registo não aparece em nenhum dashboard de cliente — só no admin. Podes continuar a enviar-lhe as notas por email.`);
     router.push(`/admin/pedidos/${j.id}`);
   }
 
