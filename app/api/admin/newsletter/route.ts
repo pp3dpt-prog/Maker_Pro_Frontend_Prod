@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { assertAdmin } from '@/lib/assertAdmin';
-import { destinatarios, gerarEdicao, renderHtml, SITE, assinatura, LISTAS, type Destino, type Edicao } from '@/lib/newsletter';
+import { destinatarios, gerarEdicao, renderHtml, processarFila, LIMITE_DIARIO, enviadosHoje, LISTAS, type Destino, type Edicao } from '@/lib/newsletter';
 import { remetente, emailAdmin, temDominioProprio } from '@/lib/remetentes';
 
 export const runtime = 'nodejs';
@@ -25,6 +25,7 @@ export async function GET() {
     edicoes: edicoes ?? [], subscritores: subs ?? [],
     contagens: { contas: contas.length, subscritores: subscritores.length, ambas: new Set([...contas, ...subscritores]).size },
     listas: LISTAS,
+    limite: { diario: LIMITE_DIARIO, hoje: await enviadosHoje(admin) },
   });
 }
 
@@ -77,29 +78,23 @@ export async function POST(req: NextRequest) {
     const emails = await destinatarios(admin, destinos);
     if (!emails.length) return NextResponse.json({ error: 'Não há destinatários nessas listas.' }, { status: 400 });
 
-    // Marca como enviada antes de enviar (impede envio duplicado com dois cliques)
+    // Passa a "a enviar" antes de criar a fila (impede envio duplicado com dois cliques)
     const { data: marcada } = await admin.from('prod_newsletter_edicoes')
-      .update({ estado: 'enviada', destinos, enviada_em: new Date().toISOString() }).eq('id', ed.id).eq('estado', 'rascunho').select('id');
+      .update({ estado: 'a_enviar', destinos, total: emails.length, enviados: 0 }).eq('id', ed.id).eq('estado', 'rascunho').select('id');
     if (!marcada?.length) return NextResponse.json({ error: 'Esta edição já foi enviada.' }, { status: 409 });
 
-    let enviados = 0; const erros: string[] = [];
-    for (let i = 0; i < emails.length; i += 100) {
-      const lote = emails.slice(i, i + 100).map(email => {
-        const unsub = `${SITE}/api/newsletter/cancelar?e=${encodeURIComponent(email)}&t=${assinatura(email)}`;
-        return {
-          from, to: email, replyTo, subject: ed.assunto, html: renderHtml(edicao, email),
-          headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-        };
-      });
-      const { error } = await resend.batch.send(lote);
-      if (error) erros.push(error.message); else enviados += lote.length;
+    for (let i = 0; i < emails.length; i += 500) {
+      const { error } = await admin.from('prod_newsletter_envios')
+        .upsert(emails.slice(i, i + 500).map(email => ({ edicao_id: ed.id, email })), { onConflict: 'edicao_id,email', ignoreDuplicates: true });
+      if (error) {
+        await admin.from('prod_newsletter_edicoes').update({ estado: 'rascunho', destinos: null, total: null }).eq('id', ed.id);
+        return NextResponse.json({ error: `Erro ao preparar o envio: ${error.message}` }, { status: 500 });
+      }
     }
-    await admin.from('prod_newsletter_edicoes').update({ enviados }).eq('id', ed.id);
-    if (!enviados) {
-      await admin.from('prod_newsletter_edicoes').update({ estado: 'rascunho', enviada_em: null, destinos: null }).eq('id', ed.id);
-      return NextResponse.json({ error: `Nenhum email enviado: ${erros[0] ?? 'erro desconhecido'}` }, { status: 502 });
-    }
-    return NextResponse.json({ ok: true, enviados, total: emails.length, erros });
+    // Envia já o que couber no limite de hoje; o resto segue com o cron diário
+    const r = await processarFila(admin);
+    const { data: atual } = await admin.from('prod_newsletter_edicoes').select('enviados').eq('id', ed.id).single();
+    return NextResponse.json({ ok: true, enviadosHoje: atual?.enviados ?? 0, total: emails.length, limite: LIMITE_DIARIO, erros: r.erros });
   }
 
   return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });

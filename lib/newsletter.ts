@@ -231,3 +231,79 @@ Responde APENAS com JSON válido (sem markdown) com esta forma:
   if (error || !nova) return { ok: false, error: error?.message ?? 'Erro ao guardar o rascunho.' };
   return { ok: true, id: nova.id };
 }
+
+// ── Fila de envio: no máximo LIMITE_DIARIO emails de newsletter por dia (hora de Lisboa); o resto
+//    fica pendente e segue nos dias seguintes (cron diário /api/cron/newsletter-fila). ──
+export const LIMITE_DIARIO = Math.max(1, Number(process.env.NEWSLETTER_LIMITE_DIARIO) || 50);
+
+/** Início do dia de hoje em Lisboa, em ISO (UTC). */
+function inicioDiaLisboa(): string {
+  const agora = new Date();
+  const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(agora);
+  const v = (t: string) => Number(partes.find(p => p.type === t)?.value);
+  // Diferença entre a hora de Lisboa e UTC (0 ou 1 h)
+  const offsetH = ((v('hour') % 24) - agora.getUTCHours() + 24) % 24;
+  return new Date(Date.UTC(v('year'), v('month') - 1, v('day')) - offsetH * 3600000).toISOString();
+}
+
+export async function enviadosHoje(admin: Admin): Promise<number> {
+  const { count } = await admin.from('prod_newsletter_envios').select('id', { count: 'exact', head: true })
+    .eq('estado', 'enviado').gte('enviado_em', inicioDiaLisboa());
+  return count ?? 0;
+}
+
+/** Envia os pendentes da fila até ao limite de hoje. Devolve quantos enviou e quantos ficam para depois. */
+export async function processarFila(admin: Admin): Promise<{ enviados: number; pendentes: number; erros: string[] }> {
+  const { Resend } = await import('resend');
+  const { remetente } = await import('@/lib/remetentes');
+  const erros: string[] = [];
+  let enviados = 0;
+  const key = process.env.RESEND_API_KEY;
+  const restante = LIMITE_DIARIO - await enviadosHoje(admin);
+
+  if (key && restante > 0) {
+    const { data: fila } = await admin.from('prod_newsletter_envios').select('id, edicao_id, email')
+      .eq('estado', 'pendente').order('created_at').limit(restante);
+    const ids = [...new Set((fila ?? []).map((f: any) => f.edicao_id))];
+    const { data: eds } = ids.length ? await admin.from('prod_newsletter_edicoes').select('id, assunto, preheader, secoes').in('id', ids) : { data: [] };
+    const porId = Object.fromEntries((eds ?? []).map((e: any) => [e.id, e]));
+    const { from: geral, replyTo } = remetente('pp3d');
+    const from = geral.replace(/^[^<]*</, 'PP3D Makers <');
+    const resend = new Resend(key);
+
+    for (let i = 0; i < (fila ?? []).length; i += 100) {
+      const lote = (fila ?? []).slice(i, i + 100).filter((f: any) => porId[f.edicao_id]);
+      if (!lote.length) continue;
+      const { error } = await resend.batch.send(lote.map((f: any) => {
+        const ed = porId[f.edicao_id];
+        const unsub = `${SITE}/api/newsletter/cancelar?e=${encodeURIComponent(f.email)}&t=${assinatura(f.email)}`;
+        return {
+          from, to: f.email, replyTo, subject: ed.assunto,
+          html: renderHtml({ assunto: ed.assunto, preheader: ed.preheader, secoes: ed.secoes }, f.email),
+          headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        };
+      }));
+      const loteIds = lote.map((f: any) => f.id);
+      if (error) {
+        erros.push(error.message);
+        // Erros de limite/temporários ficam pendentes para a próxima vez; os outros ficam marcados
+        if (!/rate|limit|quota|429/i.test(error.message)) await admin.from('prod_newsletter_envios').update({ estado: 'erro', erro: error.message.slice(0, 300) }).in('id', loteIds);
+        break;
+      }
+      await admin.from('prod_newsletter_envios').update({ estado: 'enviado', enviado_em: new Date().toISOString() }).in('id', loteIds);
+      enviados += lote.length;
+    }
+  }
+
+  // Atualiza as edições em envio: contagem e, quando a fila acaba, passa a "enviada"
+  const { data: emEnvio } = await admin.from('prod_newsletter_edicoes').select('id').eq('estado', 'a_enviar');
+  for (const e of emEnvio ?? []) {
+    const conta = async (estado: string) => (await admin.from('prod_newsletter_envios').select('id', { count: 'exact', head: true }).eq('edicao_id', e.id).eq('estado', estado)).count ?? 0;
+    const [feitos, falta] = await Promise.all([conta('enviado'), conta('pendente')]);
+    await admin.from('prod_newsletter_edicoes').update({
+      enviados: feitos, ...(falta === 0 ? { estado: 'enviada', enviada_em: new Date().toISOString() } : {}),
+    }).eq('id', e.id);
+  }
+  const { count: pendentes } = await admin.from('prod_newsletter_envios').select('id', { count: 'exact', head: true }).eq('estado', 'pendente');
+  return { enviados, pendentes: pendentes ?? 0, erros };
+}

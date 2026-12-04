@@ -33,3 +33,21 @@ create table if not exists public.prod_newsletter_edicoes (
 );
 create unique index if not exists prod_newsletter_edicoes_semana on public.prod_newsletter_edicoes (lista, semana) where semana is not null;
 alter table public.prod_newsletter_edicoes enable row level security;
+
+-- Fila de envio (limite diário; o resto segue nos dias seguintes pelo cron /api/cron/newsletter-fila). (Já aplicado.)
+create table if not exists public.prod_newsletter_envios (
+  id uuid primary key default gen_random_uuid(),
+  edicao_id uuid not null references public.prod_newsletter_edicoes(id) on delete cascade,
+  email text not null,
+  estado text not null default 'pendente' check (estado in ('pendente', 'enviado', 'erro')),
+  erro text,
+  enviado_em timestamptz,
+  created_at timestamptz not null default now(),
+  unique (edicao_id, email)
+);
+create index if not exists prod_newsletter_envios_pendentes on public.prod_newsletter_envios (estado, created_at);
+create index if not exists prod_newsletter_envios_enviado_em on public.prod_newsletter_envios (enviado_em);
+alter table public.prod_newsletter_envios enable row level security;
+alter table public.prod_newsletter_edicoes drop constraint if exists prod_newsletter_edicoes_estado_check;
+alter table public.prod_newsletter_edicoes add constraint prod_newsletter_edicoes_estado_check check (estado in ('rascunho', 'a_enviar', 'enviada', 'descartada'));
+alter table public.prod_newsletter_edicoes add column if not exists total integer;
