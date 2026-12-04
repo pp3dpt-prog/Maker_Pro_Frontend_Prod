@@ -24,6 +24,9 @@ export type ProdutoCatalogo = {
   imagem: string | null;
   exclusivo: boolean;
   permite_personalizar: boolean;
+  textos_por_unidade: boolean;     // o parceiro indica um texto por unidade (ex.: nome)
+  texto_label: string;
+  texto_max: number | null;
   stock: number | null;
   sob_encomenda: boolean;
   variantes: { id: string; label: string; pvp_cents: number; cor_hex: string | null }[];
@@ -78,7 +81,7 @@ export async function portesParceiro(admin: SupabaseClient): Promise<PortesParce
 /** Produtos que este parceiro pode encomendar: os da loja marcados para parceiros + os exclusivos dele. */
 export async function catalogoParceiro(admin: SupabaseClient, userId: string): Promise<ProdutoCatalogo[]> {
   const { data, error } = await admin.from('prod_loja_produtos')
-    .select('id, codigo, slug, nome, descricao, preco_cents, estado, stock, sob_encomenda, permite_personalizar, parceiros, parceiro_exclusivo_id, prod_loja_imagens(url, ordem), prod_loja_variantes(id, cor, cor_secundaria, cor_terciaria, tamanho, preco_cents, ativo, ordem, cor_hex)')
+    .select('id, codigo, slug, nome, descricao, preco_cents, estado, stock, sob_encomenda, permite_personalizar, textos_por_unidade, texto_label, texto_max, parceiros, parceiro_exclusivo_id, prod_loja_imagens(url, ordem), prod_loja_variantes(id, cor, cor_secundaria, cor_terciaria, tamanho, preco_cents, ativo, ordem, cor_hex)')
     .in('estado', ['ativo', 'parceiro'])
     .or(`and(parceiros.eq.true,parceiro_exclusivo_id.is.null),parceiro_exclusivo_id.eq.${userId}`)
     .order('nome');
@@ -105,6 +108,9 @@ export async function catalogoParceiro(admin: SupabaseClient, userId: string): P
       imagem: imgs[0]?.url ?? null,
       exclusivo: p.parceiro_exclusivo_id === userId,
       permite_personalizar: !!p.permite_personalizar,
+      textos_por_unidade: !!p.textos_por_unidade,
+      texto_label: p.texto_label || 'Nome',
+      texto_max: p.texto_max ?? null,
       stock: p.stock,
       sob_encomenda: !!p.sob_encomenda,
       variantes: vars,

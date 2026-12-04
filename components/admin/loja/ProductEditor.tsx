@@ -73,6 +73,9 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
   const [codigoCatalogo, setCodigoCatalogo] = useState('');
   const [paraParceiros, setParaParceiros] = useState(false);
   const [exclusivoDe, setExclusivoDe] = useState('');
+  const [textosPorUnidade, setTextosPorUnidade] = useState(false);
+  const [textoLabel, setTextoLabel] = useState('Nome');
+  const [textoMax, setTextoMax] = useState('');
   const [revendedores, setRevendedores] = useState<{ user_id: string; email: string; condicoes: { nome_loja: string | null } | null }[]>([]);
   useEffect(() => {
     fetch('/api/admin/revendedores').then(r => r.ok ? r.json() : null).then(j => j && setRevendedores(j.revendedores)).catch(() => {});
@@ -151,6 +154,9 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
     setCodigoCatalogo(p.codigo ?? '');
     setParaParceiros(!!p.parceiros);
     setExclusivoDe(p.parceiro_exclusivo_id ?? '');
+    setTextosPorUnidade(!!p.textos_por_unidade);
+    setTextoLabel(p.texto_label ?? 'Nome');
+    setTextoMax(p.texto_max != null ? String(p.texto_max) : '');
     setTipo(p.tipo === 'filamento' ? 'filamento' : 'peca');
     const fd = Array.isArray(p.prod_loja_filamento_detalhes) ? p.prod_loja_filamento_detalhes[0] : p.prod_loja_filamento_detalhes;
     if (fd) {
@@ -269,6 +275,9 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
       codigo: codigoCatalogo.trim().toUpperCase() || null,
       parceiros: paraParceiros,
       parceiro_exclusivo_id: exclusivoDe || null,
+      textos_por_unidade: textosPorUnidade,
+      texto_label: textoLabel.trim() || 'Nome',
+      texto_max: textoMax.trim() === '' ? null : Math.max(1, parseInt(textoMax, 10) || 1),
       updated_at: new Date().toISOString(),
     };
 
@@ -445,6 +454,22 @@ export default function ProductEditor({ produtoId }: { produtoId?: string }) {
             <input type="checkbox" checked={paraParceiros || !!exclusivoDe} disabled={!!exclusivoDe} onChange={e => setParaParceiros(e.target.checked)} />
             Disponível no catálogo de parceiros (PVP = preço acima; cada parceiro paga com o seu desconto)
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: '#cbd5e1', marginTop: 10 }}>
+            <input type="checkbox" checked={textosPorUnidade} onChange={e => setTextosPorUnidade(e.target.checked)} />
+            O parceiro indica um texto por unidade (ex.: um nome por porta-chaves) — a quantidade é o número de textos
+          </label>
+          {textosPorUnidade && (
+            <div style={{ ...fieldRow, marginTop: 8 }}>
+              <div>
+                <label style={s.label}>Nome do campo</label>
+                <input style={s.input} value={textoLabel} onChange={e => setTextoLabel(e.target.value)} placeholder="Nome" />
+              </div>
+              <div>
+                <label style={s.label}>Máx. caracteres por texto</label>
+                <input style={s.input} value={textoMax} onChange={e => setTextoMax(e.target.value)} inputMode="numeric" placeholder="vazio = sem limite" />
+              </div>
+            </div>
+          )}
           <p style={{ fontSize: 12, color: '#8a96aa', margin: '8px 0 0' }}>
             Para um produto que não deve aparecer na loja pública, usa o estado &quot;só parceiros&quot;. Um produto exclusivo só aparece ao parceiro escolhido e nunca na loja pública (o estado &quot;ativo&quot; passa a &quot;só parceiros&quot;).
           </p>

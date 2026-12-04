@@ -9,7 +9,7 @@ import PagarEncomenda from '@/components/parceiro/PagarEncomenda';
 const METODO: Record<string, string> = { mbway: 'MB WAY', multibanco: 'Multibanco', cartao: 'cartão', manual: 'confirmado pela pp3d' };
 const NAO_PAGAVEL = ['proposta', 'proposta_respondida', 'cancelada'];
 
-type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null };
+type Item = { id: string; nome: string; cor: string | null; quantidade: number; preco_cents: number | null; pvp_cents: number | null; notas: string | null; personalizacao?: any };
 type Encomenda = {
   id: string; numero: number; created_at: string; estado: string; estado_motivo: string | null;
   total_cents: number; portes_cents: number | null; pvp_total_cents: number | null; desconto_cents: number | null; codigo_usado: string | null;
@@ -134,6 +134,14 @@ function Cartao({ enc, aberta, onToggle, onAtualizar }: { enc: Encomenda; aberta
                   <span>{i.quantidade}× {i.nome}{i.cor ? ` (${i.cor})` : ''}</span>
                   <span>{eur((i.preco_cents ?? 0) * i.quantidade)}</span>
                 </div>
+{Array.isArray(i.personalizacao?.textos) && i.personalizacao.textos.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                    <span style={{ fontSize: 11, color: '#8a96aa', marginRight: 2 }}>{i.personalizacao.texto_label ?? 'Nome'}s:</span>
+                    {i.personalizacao.textos.map((x: string, k: number) => (
+                      <span key={k} style={{ fontSize: 12, padding: '1px 8px', borderRadius: 6, background: '#1e293b', color: '#e2e8f0' }}>{x}</span>
+                    ))}
+                  </div>
+                )}
                 {i.notas && <div style={{ fontSize: 12, color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {i.notas}</div>}
               </div>
             ))}
