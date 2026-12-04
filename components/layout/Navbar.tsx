@@ -44,6 +44,12 @@ export default function Navbar() {
     checkUser();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      // Link de recuperação aberto noutra página (ex.: redirect para a página inicial):
+      // a sessão de recuperação já está ativa — levar ao formulário da nova palavra-passe.
+      if (event === 'PASSWORD_RECOVERY' && !window.location.pathname.startsWith('/update-password')) {
+        window.location.replace('/update-password');
+        return;
+      }
       if (event === 'SIGNED_IN' && session) {
         setUser(session.user);
         // Sem await dentro do callback (bloqueia o cliente Supabase) — corre a seguir.

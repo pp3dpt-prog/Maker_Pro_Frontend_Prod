@@ -29,10 +29,15 @@ export async function GET(request: NextRequest) {
     }
   );
 
-  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
     return NextResponse.redirect(new URL('/login?error=link_invalido', request.url));
+  }
+
+  // Link de recuperação de palavra-passe → formulário da nova palavra-passe
+  if ((data as { redirectType?: string | null })?.redirectType === 'recovery') {
+    return NextResponse.redirect(new URL('/update-password', request.url));
   }
 
   return NextResponse.redirect(new URL(next, request.url));
