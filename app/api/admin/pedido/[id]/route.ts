@@ -51,3 +51,29 @@ export async function GET(
 
   return NextResponse.json({ pedido });
 }
+
+// Apagar um pedido de orçamento (teste ou engano) e a sua linha na carteira.
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const adminEmail = process.env.ADMIN_EMAIL;
+  if (!(adminEmail && user.email === adminEmail) && !(await isAdmin(supabaseUrl, serviceKey, user.id))) {
+    return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
+  }
+
+  const adminClient = createAdmin(supabaseUrl, serviceKey);
+  await adminClient.from('prod_carteira').delete().eq('origem', 'orcamento').eq('origem_id', id);
+  const { data, error } = await adminClient.from('prod_pedidos_orcamento').delete().eq('id', id).select('id');
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data?.length) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
+  return NextResponse.json({ ok: true });
+}

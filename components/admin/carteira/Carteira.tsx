@@ -302,7 +302,7 @@ function TabelaLinhas({ modo, linhas, artigos, onChange, faturaInicial = 'todas'
       if (error) void avisar('Erro: ' + error.message); else onChange();
       return;
     }
-    if (l.origem === 'orcamento') { void avisar('Os orçamentos apagam-se na área de pedidos de orçamento.'); return; }
+    if (l.origem === 'orcamento') { void avisar('Os orçamentos apagam-se na página do pedido: abre-o (clica na descrição) e usa "🗑 Apagar pedido".'); return; }
     if (!await confirmar(`Apagar "${l.descricao}" (${eur(l.valorCents)})? ${l.origem === 'inventario' ? 'O stock é recalculado. ' : ''}Não dá para desfazer.`)) return;
     const tabela = l.origem === 'inventario' ? 'prod_inv_movimentos' : 'prod_carteira';
     const { error } = await supabase.from(tabela).delete().eq('id', l.origemId);
