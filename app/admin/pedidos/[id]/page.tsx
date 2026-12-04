@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { confirmar, avisar } from '@/lib/admin/dialogo';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -257,6 +258,19 @@ export default function AdminPedidoDetailPage() {
 
   useEffect(() => { fetchPedido(); }, [params.id]);
 
+  const [aApagar, setAApagar] = useState(false);
+  async function apagarPedido() {
+    if (!pedido) return;
+    const nome = pedido.design_nome ?? pedido.equipamento ?? 'este pedido';
+    if (!await confirmar(`Apagar o pedido de orçamento "${nome}" (${pedido.id.slice(0, 8).toUpperCase()})?\n\nTambém sai da carteira. Não dá para desfazer.`, { ok: 'Apagar', perigo: true })) return;
+    setAApagar(true);
+    const res = await fetch(`/api/admin/pedido/${pedido.id}`, { method: 'DELETE' });
+    setAApagar(false);
+    if (!res.ok) { await avisar('Erro: ' + ((await res.json().catch(() => ({}))).error || res.statusText)); return; }
+    router.push('/admin/pedidos');
+    router.refresh();
+  }
+
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', background: '#080c10', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8a96aa', fontFamily: 'Inter, Arial, sans-serif' }}>
@@ -314,6 +328,10 @@ export default function AdminPedidoDetailPage() {
               </span>
             </div>
           </div>
+          <button type="button" onClick={apagarPedido} disabled={aApagar}
+            style={{ padding: '8px 14px', background: 'transparent', color: '#f87171', border: '1px solid #451a1a', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: aApagar ? 'wait' : 'pointer' }}>
+            {aApagar ? 'A apagar…' : '🗑 Apagar pedido'}
+          </button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20 }}>

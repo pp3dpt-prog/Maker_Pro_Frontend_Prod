@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
+import { confirmar, avisar } from '@/lib/admin/dialogo';
 
 export type Conta = {
   id: string; nome: string; tipo: 'principal' | 'poupanca'; saldo_inicial_cents: number; saldo_inicial_data: string;
@@ -28,9 +29,9 @@ export default function Contas({ saldos, total, transf, contas, painel, setPaine
   const nome = (id: string | null) => (id ? contas.find(c => c.id === id)?.nome ?? '?' : 'Fora (juros, levantamento…)');
 
   async function apagarTransf(t: Transferencia) {
-    if (!confirm(`Apagar a transferência de ${eur(t.valor_cents)} (${nome(t.de_conta_id)} → ${nome(t.para_conta_id)})?`)) return;
+    if (!await confirmar(`Apagar a transferência de ${eur(t.valor_cents)} (${nome(t.de_conta_id)} → ${nome(t.para_conta_id)})?`)) return;
     const { error } = await supabase.from('prod_carteira_transferencias').delete().eq('id', t.id);
-    if (error) alert('Erro: ' + error.message); else onChange();
+    if (error) void avisar('Erro: ' + error.message); else onChange();
   }
 
   return (
@@ -102,7 +103,7 @@ function FormConta({ conta, temPrincipal, onDone, onCancel }: { conta: Conta | n
     if (error) setMsg(error.code === '23505' ? 'Só pode haver uma conta principal.' : 'Erro: ' + error.message); else onDone();
   }
   async function arquivar() {
-    if (!conta || !confirm(`Arquivar a conta "${conta.nome}"? Deixa de aparecer (as transferências ficam).`)) return;
+    if (!conta || !await confirmar(`Arquivar a conta "${conta.nome}"? Deixa de aparecer (as transferências ficam).`)) return;
     const { error } = await supabase.from('prod_carteira_contas').update({ ativo: false }).eq('id', conta.id);
     if (error) setMsg('Erro: ' + error.message); else onDone();
   }

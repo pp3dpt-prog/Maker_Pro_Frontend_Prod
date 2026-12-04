@@ -17,6 +17,7 @@ import Inventario from './Inventario';
 import ComprasFornecedor from './ComprasFornecedor';
 import { apagarEncomendaLoja } from '@/lib/admin/apagar';
 import Contas, { type Conta, type Transferencia } from './Contas';
+import { confirmar, avisar } from '@/lib/admin/dialogo';
 
 type Sub = 'resumo' | 'receitas' | 'despesas' | 'compras' | 'faturacao' | 'envios' | 'inventario';
 type Periodo = 'mes' | 'mes_passado' | 'ano' | 'ano_passado' | 'tudo';
@@ -284,7 +285,7 @@ function TabelaLinhas({ modo, linhas, artigos, onChange, faturaInicial = 'todas'
     setAGuardar(l.key);
     const { error } = await guardarEstado(l, patch) as any;
     setAGuardar(null);
-    if (error) alert('Erro: ' + error.message); else onChange();
+    if (error) void avisar('Erro: ' + error.message); else onChange();
   }
 
   async function apagar(l: Linha) {
@@ -295,17 +296,17 @@ function TabelaLinhas({ modo, linhas, artigos, onChange, faturaInicial = 'todas'
       return;
     }
     if (l.origem === 'pagamento') {
-      if (!confirm(`Apagar o pagamento "${l.descricao}" (${eur(l.valorCents)}) de ${l.entidade}?\n\nSó o registo do pagamento é apagado — o plano ou os downloads do utilizador não mudam. Não dá para desfazer.`)) return;
+      if (!await confirmar(`Apagar o pagamento "${l.descricao}" (${eur(l.valorCents)}) de ${l.entidade}?\n\nSó o registo do pagamento é apagado — o plano ou os downloads do utilizador não mudam. Não dá para desfazer.`)) return;
       await supabase.from('prod_carteira').delete().eq('origem', 'pagamento').eq('origem_id', l.origemId);
       const { error } = await supabase.from('prod_pagamentos').delete().eq('id', l.origemId);
-      if (error) alert('Erro: ' + error.message); else onChange();
+      if (error) void avisar('Erro: ' + error.message); else onChange();
       return;
     }
-    if (l.origem === 'orcamento') { alert('Os orçamentos apagam-se na área de pedidos de orçamento.'); return; }
-    if (!confirm(`Apagar "${l.descricao}" (${eur(l.valorCents)})? ${l.origem === 'inventario' ? 'O stock é recalculado. ' : ''}Não dá para desfazer.`)) return;
+    if (l.origem === 'orcamento') { void avisar('Os orçamentos apagam-se na página do pedido: abre-o (clica na descrição) e usa "🗑 Apagar pedido".'); return; }
+    if (!await confirmar(`Apagar "${l.descricao}" (${eur(l.valorCents)})? ${l.origem === 'inventario' ? 'O stock é recalculado. ' : ''}Não dá para desfazer.`)) return;
     const tabela = l.origem === 'inventario' ? 'prod_inv_movimentos' : 'prod_carteira';
     const { error } = await supabase.from(tabela).delete().eq('id', l.origemId);
-    if (error) alert('Erro: ' + error.message); else onChange();
+    if (error) void avisar('Erro: ' + error.message); else onChange();
   }
 
   function csv() {
@@ -539,7 +540,7 @@ function Envios({ envios, onChange }: { envios: Envio[]; onChange: () => void })
     if (estado) upd.estado = estado;
     const { error } = await supabase.from('prod_loja_encomendas').update(upd).eq('id', e.id);
     setBusy(null);
-    if (error) alert('Erro: ' + error.message); else { setEdit(x => { const n = { ...x }; delete n[e.id]; return n; }); onChange(); }
+    if (error) void avisar('Erro: ' + error.message); else { setEdit(x => { const n = { ...x }; delete n[e.id]; return n; }); onChange(); }
   }
 
   const setCampo = (id: string, k: keyof Envio, v: string) => setEdit(x => ({ ...x, [id]: { ...x[id], [k]: v } }));
