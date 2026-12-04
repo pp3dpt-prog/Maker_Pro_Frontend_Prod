@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { s, eur } from '@/app/admin/loja/_ui';
+import { slugify } from '@/lib/loja';
 import {
   CATEGORIAS_ARTIGO, TIPO_MOV_LABEL, fmtQtd, paraCents, paraNum, nivelStock, avisoDe,
   type Artigo, type Movimento, type FaturaEstado, type NivelStock,
@@ -112,7 +113,12 @@ export default function Inventario({ artigos, movimentos, onChange }: { artigos:
               <div key={a.id} style={{ ...s.card, padding: 16, opacity: a.ativo ? 1 : 0.55, borderColor: nivel === 'repor' ? 'rgba(248,113,113,0.45)' : nivel === 'aviso' ? 'rgba(251,191,36,0.35)' : '#1e293b' }}>
                 <div onClick={() => setAberto(isOpen ? null : a.id)} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px,2fr) minmax(150px,1.3fr) 1fr 1fr 1fr 20px', gap: 14, alignItems: 'center', cursor: 'pointer' }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, color: '#f1f5f9' }}>{a.nome}{a.revenda && <span style={{ ...s.badge('rgba(96,165,250,0.15)', '#60a5fa'), marginLeft: 8 }}>revenda</span>}</div>
+                    <div style={{ fontWeight: 700, color: '#f1f5f9' }}>{a.nome}
+                      {a.produto_id && (a.venda_direta || a.venda_indireta) ? <>
+                        {a.venda_direta && <span style={{ ...s.badge('rgba(52,211,153,0.15)', '#34d399'), marginLeft: 8 }}>loja</span>}
+                        {a.venda_indireta && <span style={{ ...s.badge('rgba(96,165,250,0.15)', '#60a5fa'), marginLeft: 6 }}>parceiros</span>}
+                      </> : a.revenda && <span style={{ ...s.badge('rgba(96,165,250,0.15)', '#60a5fa'), marginLeft: 8 }}>revenda</span>}
+                    </div>
                     <div style={{ fontSize: 11, color: '#8a96aa' }}>{[a.categoria, a.marca, a.tipo_material, a.cor].filter(Boolean).join(' · ')}</div>
                   </div>
                   <div>
@@ -126,7 +132,7 @@ export default function Inventario({ artigos, movimentos, onChange }: { artigos:
                     <div style={{ fontSize: 10, color: '#64748b', marginTop: 3 }}>mín. {fmtQtd(a.stock_minimo)} · aviso {fmtQtd(aviso)}</div>
                   </div>
                   <div style={{ fontSize: 12 }}>
-                    <div style={{ color: '#8a96aa' }}>Custo médio</div>
+                    <div style={{ color: '#8a96aa' }}>{a.custo_manual_cents != null ? 'Custo (indicado)' : 'Custo médio'}</div>
                     <div style={{ color: '#cbd5e1' }}>{eurUnit(custo)}/{a.unidade}</div>
                   </div>
                   <div style={{ fontSize: 12 }}>
@@ -176,6 +182,9 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
     preco_venda: artigo?.preco_venda_cents != null ? String(artigo.preco_venda_cents / 100) : '',
     revenda: artigo?.revenda ?? false, ativo: artigo?.ativo ?? true, notas: artigo?.notas ?? '',
     stock_inicial: '', custo_inicial: '',
+    custo_manual: artigo?.custo_manual_cents != null ? String(Number(artigo.custo_manual_cents) / 100) : '',
+    na_loja: !!(artigo?.produto_id && (artigo.venda_direta || artigo.venda_indireta)),
+    venda_direta: artigo?.venda_direta ?? true, venda_indireta: artigo?.venda_indireta ?? false,
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -183,17 +192,23 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
 
   async function guardar() {
     if (!f.nome.trim()) { setMsg('Indica o nome.'); return; }
-    setBusy(true); setMsg('');
+    setMsg('');
     const dados = {
       nome: f.nome.trim(), categoria: f.categoria, marca: f.marca || null, tipo_material: f.tipo_material || null, cor: f.cor || null,
       unidade: f.unidade, stock_minimo: paraNum(f.stock_minimo) ?? 0, stock_aviso: paraNum(f.stock_aviso),
       qtd_encomenda: paraNum(f.qtd_encomenda), fornecedor: f.fornecedor || null, link_compra: f.link_compra || null,
-      preco_venda_cents: paraCents(f.preco_venda), revenda: f.revenda, ativo: f.ativo, notas: f.notas || null,
+      preco_venda_cents: paraCents(f.preco_venda), revenda: f.revenda || f.na_loja, ativo: f.ativo, notas: f.notas || null,
+      custo_manual_cents: f.custo_manual.trim() === '' ? null : (() => { const v = Number(f.custo_manual.replace(',', '.')); return Number.isFinite(v) ? Math.round(v * 10000) / 100 : null; })(),
+      venda_direta: f.na_loja && f.venda_direta, venda_indireta: f.na_loja && f.venda_indireta,
     };
+    if (f.na_loja && !f.venda_direta && !f.venda_indireta) { setMsg('Escolhe venda direta, indireta ou as duas.'); return; }
+    if (f.na_loja && !paraCents(f.preco_venda)) { setMsg('Para pôr à venda indica o preço de venda (PVP).'); return; }
+    setBusy(true);
     if (artigo) {
       const { error } = await supabase.from('prod_inv_artigos').update(dados).eq('id', artigo.id);
+      const errSync = error ? null : await sincronizarProduto(artigo.id, artigo.produto_id, Number(artigo.stock));
       setBusy(false);
-      if (error) setMsg('Erro: ' + error.message); else { setMsg('✓ Guardado'); onDone(); }
+      if (error || errSync) setMsg('Erro: ' + (error?.message ?? errSync)); else { setMsg('✓ Guardado'); onDone(); }
       return;
     }
     const { data, error } = await supabase.from('prod_inv_artigos').insert(dados).select('id').single();
@@ -205,8 +220,38 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
         notas: 'Stock inicial', fatura_estado: custo ? 'emitida' : 'sem_fatura',
       });
     }
+    const errSync = !error && data ? await sincronizarProduto(data.id, null, paraNum(f.stock_inicial) ?? 0) : null;
     setBusy(false);
-    if (error) setMsg('Erro: ' + error.message); else onDone();
+    if (error || errSync) setMsg('Erro: ' + (error?.message ?? errSync)); else onDone();
+  }
+
+  // "Adicionar à loja": cria (ou atualiza) o produto ligado. Venda direta = loja pública (ativo);
+  // só indireta = só parceiros. Sem o visto, o produto ligado fica inativo (não é apagado).
+  async function sincronizarProduto(artigoId: string, produtoId: string | null, stockAtual: number): Promise<string | null> {
+    const pvp = paraCents(f.preco_venda);
+    if (f.na_loja) {
+      const estado = f.venda_direta ? 'ativo' : 'parceiro';
+      if (produtoId) {
+        const { error } = await supabase.from('prod_loja_produtos')
+          .update({ estado, parceiros: f.venda_indireta, preco_cents: pvp ?? undefined, updated_at: new Date().toISOString() }).eq('id', produtoId);
+        return error?.message ?? null;
+      }
+      const nome = [f.nome.trim(), f.cor.trim()].filter(Boolean).join(' ');
+      const { data: prod, error } = await supabase.from('prod_loja_produtos').insert({
+        nome, slug: `${slugify(nome)}-${Math.random().toString(36).slice(2, 6)}`,
+        preco_cents: pvp ?? 0, estado, parceiros: f.venda_indireta, stock: Math.max(0, Math.floor(stockAtual)),
+        tipo: f.categoria === 'filamento' ? 'filamento' : 'peca', descricao: f.notas || null,
+      }).select('id').single();
+      if (error || !prod) return 'produto da loja: ' + (error?.message ?? '');
+      await supabase.from('prod_inv_ligacoes').insert({ produto_id: prod.id, artigo_id: artigoId, quantidade: 1, modo: 'venda' });
+      const { error: e2 } = await supabase.from('prod_inv_artigos').update({ produto_id: prod.id }).eq('id', artigoId);
+      return e2?.message ?? null;
+    }
+    if (produtoId) {
+      const { error } = await supabase.from('prod_loja_produtos').update({ estado: 'inativo', parceiros: false, updated_at: new Date().toISOString() }).eq('id', produtoId);
+      return error?.message ?? null;
+    }
+    return null;
   }
 
   const c = (label: string, el: React.ReactNode, w = 150) => <div style={{ width: w }}><label style={s.label}>{label}</label>{el}</div>;
@@ -225,13 +270,30 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
       {c(`Encomendar de cada vez`, inp('qtd_encomenda', 'ex.: 3000', 'decimal'), 160)}
       {c('Fornecedor', inp('fornecedor'), 150)}
       {c('Link de compra', inp('link_compra', 'https://…'), 220)}
-      {c('Preço de venda (€/' + f.unidade + ')', inp('preco_venda', '', 'decimal'), 150)}
+      {c((f.na_loja ? 'PVP' : 'Preço de venda') + ' (€/' + f.unidade + ')', inp('preco_venda', '', 'decimal'), 150)}
       {!artigo && c(`Stock que já tens (${f.unidade})`, inp('stock_inicial', '', 'decimal'), 170)}
       {!artigo && c('Custo desse stock (€)', inp('custo_inicial', 'opcional', 'decimal'), 160)}
       {c('Notas', inp('notas'), 220)}
-      <label style={{ fontSize: 13, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center', paddingBottom: 10 }}>
-        <input type="checkbox" checked={f.revenda} onChange={e => set('revenda', e.target.checked)} /> Também revendo
-      </label>
+      {c(`Custo por ${f.unidade} (€)`, inp('custo_manual', artigo?.custo_compras_cents != null ? `média compras: ${(Number(artigo.custo_compras_cents) / 100).toFixed(3)}` : 'vazio = média das compras', 'decimal'), 190)}
+      <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', padding: '10px 12px', background: '#0a1120', borderRadius: 10 }}>
+        <label style={{ fontSize: 13, color: '#f1f5f9', display: 'flex', gap: 6, alignItems: 'center', fontWeight: 700 }}>
+          <input type="checkbox" checked={f.na_loja} onChange={e => set('na_loja', e.target.checked)} /> 🛒 Adicionar à loja (pôr à venda)
+        </label>
+        {f.na_loja ? <>
+          <label style={{ fontSize: 13, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input type="checkbox" checked={f.venda_direta} onChange={e => set('venda_direta', e.target.checked)} /> Venda direta (loja pública)
+          </label>
+          <label style={{ fontSize: 13, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input type="checkbox" checked={f.venda_indireta} onChange={e => set('venda_indireta', e.target.checked)} /> Venda indireta (parceiros)
+          </label>
+          <span style={{ fontSize: 12, color: '#8a96aa' }}>
+            {artigo?.produto_id ? <>Ligado a um <a href={`/admin/loja/${artigo.produto_id}`} style={{ color: '#60a5fa' }}>produto da loja</a> (fotos, descrição e preço de parceiro editam-se lá).</>
+              : 'Ao guardar, cria um produto da loja com o PVP e o stock deste artigo; as vendas descontam o stock.'}
+          </span>
+        </> : (
+          <span style={{ fontSize: 12, color: '#8a96aa' }}>Sem o visto fica só para uso próprio (ex.: filamentos).{artigo?.produto_id ? ' O produto ligado fica inativo.' : ''}</span>
+        )}
+      </div>
       {artigo && (
         <label style={{ fontSize: 13, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center', paddingBottom: 10 }}>
           <input type="checkbox" checked={f.ativo} onChange={e => set('ativo', e.target.checked)} /> Ativo

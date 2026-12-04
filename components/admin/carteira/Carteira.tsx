@@ -14,8 +14,9 @@ import {
   CATEGORIAS_DESPESA, type Linha, type Envio, type Artigo, type Movimento, type FaturaEstado,
 } from './dados';
 import Inventario from './Inventario';
+import ComprasFornecedor from './ComprasFornecedor';
 
-type Sub = 'resumo' | 'receitas' | 'despesas' | 'faturacao' | 'envios' | 'inventario';
+type Sub = 'resumo' | 'receitas' | 'despesas' | 'compras' | 'faturacao' | 'envios' | 'inventario';
 type Periodo = 'mes' | 'mes_passado' | 'ano' | 'ano_passado' | 'tudo';
 
 const PERIODO_LABEL: Record<Periodo, string> = {
@@ -147,7 +148,7 @@ export default function Carteira() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>💼 Carteira</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#8a96aa' }}>Encomendas, envios, dinheiro recebido e por receber, faturação, despesas e inventário.</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#8a96aa' }}>Encomendas, envios, dinheiro recebido e por receber, faturação, despesas, compras a fornecedores e inventário.</p>
         </div>
         <select value={periodo} onChange={e => setPeriodo(e.target.value as Periodo)} style={{ ...s.input, width: 'auto', padding: '8px 12px' }}>
           {(Object.keys(PERIODO_LABEL) as Periodo[]).map(p => <option key={p} value={p}>{PERIODO_LABEL[p]}</option>)}
@@ -157,7 +158,8 @@ export default function Carteira() {
       <div style={sub.tabs}>
         <TabBtn on={aba === 'resumo'} onClick={() => setAba('resumo')}>📊 Resumo</TabBtn>
         <TabBtn on={aba === 'receitas'} onClick={() => setAba('receitas')}>💶 Receitas</TabBtn>
-        <TabBtn on={aba === 'despesas'} onClick={() => setAba('despesas')}>🧾 Despesas / compras</TabBtn>
+        <TabBtn on={aba === 'despesas'} onClick={() => setAba('despesas')}>🧾 Despesas</TabBtn>
+        <TabBtn on={aba === 'compras'} onClick={() => setAba('compras')}>🚚 Compras a fornecedores</TabBtn>
         <TabBtn on={aba === 'faturacao'} onClick={() => irFaturacao('todas')}>📄 Faturação</TabBtn>
         <TabBtn on={aba === 'envios'} onClick={() => setAba('envios')}>📦 Envios {enviosPorFazer > 0 && <span style={{ marginLeft: 6, background: '#f59e0b', color: '#000', borderRadius: 20, padding: '1px 7px', fontSize: 10 }}>{enviosPorFazer}</span>}</TabBtn>
         <TabBtn on={aba === 'inventario'} onClick={() => setAba('inventario')}>🧵 Inventário {stockBaixo > 0 && <span style={{ marginLeft: 6, background: aRepor.length ? '#f87171' : '#fbbf24', color: '#000', borderRadius: 20, padding: '1px 7px', fontSize: 10 }}>{stockBaixo}</span>}</TabBtn>
@@ -210,6 +212,7 @@ export default function Carteira() {
           {aba === 'despesas' && <TabelaLinhas modo="despesa" linhas={linhas.filter(l => l.tipo === 'despesa' && noPeriodo(l.data))} artigos={artigos} onChange={recarregar} />}
           {aba === 'faturacao' && <TabelaLinhas key={faturaFiltroInicial} modo="faturacao" faturaInicial={faturaFiltroInicial} linhas={linhas.filter(l => l.tipo === 'receita' && (l.fatura === 'por_faturar' || noPeriodo(l.data)))} artigos={artigos} onChange={recarregar} />}
           {aba === 'envios' && <Envios envios={envios.filter(e => !['enviado', 'entregue'].includes(e.estado) || noPeriodo(e.created_at.slice(0, 10)))} onChange={recarregar} />}
+          {aba === 'compras' && <ComprasFornecedor artigos={artigos} onChange={recarregar} />}
           {aba === 'inventario' && <Inventario artigos={artigos} movimentos={movimentos} onChange={recarregar} />}
         </>
       )}
