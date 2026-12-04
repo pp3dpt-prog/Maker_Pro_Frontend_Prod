@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { confirmar, avisar } from '@/lib/admin/dialogo';
+import NotasPedido, { EstadoPedido } from '@/components/admin/pedidos/NotasPedido';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -259,6 +260,7 @@ export default function AdminPedidoDetailPage() {
   useEffect(() => { fetchPedido(); }, [params.id]);
 
   const [aApagar, setAApagar] = useState(false);
+  const [versaoNotas, setVersaoNotas] = useState(0);
   async function apagarPedido() {
     if (!pedido) return;
     const nome = pedido.design_nome ?? pedido.equipamento ?? 'este pedido';
@@ -328,16 +330,25 @@ export default function AdminPedidoDetailPage() {
               </span>
             </div>
           </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <Link href={`/admin/pedidos/novo?de=${pedido.id}`}
+            style={{ padding: '8px 14px', color: '#67e8f9', border: '1px solid #164e63', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+            🔧 Criar registo de reparação
+          </Link>
           <button type="button" onClick={apagarPedido} disabled={aApagar}
             style={{ padding: '8px 14px', background: 'transparent', color: '#f87171', border: '1px solid #451a1a', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: aApagar ? 'wait' : 'pointer' }}>
             {aApagar ? 'A apagar…' : '🗑 Apagar pedido'}
           </button>
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20 }}>
 
           {/* Left column — details */}
           <div>
+            <Section title="Notas e comunicação">
+              <NotasPedido pedidoId={pedido.id} emailCliente={pedido.contacto_email} atualizar={versaoNotas} />
+            </Section>
             {pedido.tipo_pedido === 'reparacao' && (
               <Section title="Reparação">
                 <Field label="Equipamento" value={pedido.equipamento} />
@@ -425,9 +436,13 @@ export default function AdminPedidoDetailPage() {
 
           {/* Right column — quote form */}
           <div>
+            <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '20px 24px', marginBottom: 20 }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Estado</h3>
+              <EstadoPedido pedidoId={pedido.id} estado={pedido.estado} onChange={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
+            </div>
             <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '24px', position: 'sticky', top: 24 }}>
               <h3 style={{ margin: '0 0 20px', fontSize: 16, fontWeight: 700 }}>Enviar orçamento</h3>
-              <QuoteForm pedido={pedido} onSent={fetchPedido} />
+              <QuoteForm pedido={pedido} onSent={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
             </div>
           </div>
         </div>

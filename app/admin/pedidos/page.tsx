@@ -54,7 +54,10 @@ export default async function AdminPedidosPage() {
             <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, letterSpacing: '-0.5px' }}>Pedidos de Orçamento</h1>
             <p style={{ margin: '4px 0 0', color: '#8a96aa', fontSize: 14 }}>Todos os pedidos submetidos pelos clientes</p>
           </div>
-          <Link href="/admin" style={{ color: '#8a96aa', fontSize: 13, textDecoration: 'none' }}>← Painel admin</Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <Link href="/admin/pedidos/novo" style={{ padding: '9px 16px', background: '#1d4ed8', color: '#fff', borderRadius: 8, fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>➕ Novo registo</Link>
+            <Link href="/admin" style={{ color: '#8a96aa', fontSize: 13, textDecoration: 'none' }}>← Painel admin</Link>
+          </div>
         </div>
 
         {error && (

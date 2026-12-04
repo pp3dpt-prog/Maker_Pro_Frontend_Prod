@@ -1,0 +1,68 @@
+// Criar um pedido / registo à mão (admin): reparação ou encomenda, do zero ou a partir de outro pedido.
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { createClient as createAdmin } from '@supabase/supabase-js';
+
+const TIPOS = ['reparacao', 'encomenda'];
+
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+
+  const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const adminEmail = process.env.ADMIN_EMAIL;
+  if (!(adminEmail && user.email === adminEmail)) {
+    const { data } = await admin.from('prod_perfis').select('role').eq('id', user.id).maybeSingle();
+    if (data?.role !== 'admin') return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
+  }
+
+  const b = await req.json().catch(() => ({}));
+  const txt = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const tipo = TIPOS.includes(b.tipo) ? b.tipo : 'reparacao';
+
+  // A partir de outro pedido: copia o cliente (e o equipamento/descrição, se não vierem preenchidos)
+  let origem: any = null;
+  if (b.origem_id) {
+    const { data } = await admin.from('prod_pedidos_orcamento').select('*').eq('id', b.origem_id).maybeSingle();
+    if (!data) return NextResponse.json({ error: 'Pedido de origem não encontrado.' }, { status: 404 });
+    origem = data;
+  }
+
+  const nome = txt(b.contacto_nome) ?? origem?.contacto_nome;
+  const email = txt(b.contacto_email) ?? origem?.contacto_email ?? '';
+  const telefone = txt(b.contacto_telefone) ?? origem?.contacto_telefone ?? '';
+  if (!nome) return NextResponse.json({ error: 'Indica o nome do cliente.' }, { status: 400 });
+  if (email && !/\S+@\S+\.\S+/.test(email)) return NextResponse.json({ error: 'Email inválido.' }, { status: 400 });
+
+  const equipamento = txt(b.equipamento) ?? origem?.equipamento ?? origem?.design_nome ?? null;
+  if (tipo === 'reparacao' && !equipamento) return NextResponse.json({ error: 'Indica o equipamento.' }, { status: 400 });
+  const preco = b.preco_estimado === '' || b.preco_estimado == null ? null : Number(b.preco_estimado);
+
+  const { data: novo, error } = await admin.from('prod_pedidos_orcamento').insert({
+    // Registo feito pelo admin: fica associado à conta do cliente quando vem de outro pedido, senão à do admin
+    user_id: origem?.user_id ?? user.id,
+    tipo_pedido: tipo,
+    equipamento: tipo === 'reparacao' ? equipamento : null,
+    design_nome: tipo === 'encomenda' ? (txt(b.design_nome) ?? equipamento) : null,
+    problema_descricao: txt(b.problema_descricao) ?? origem?.problema_descricao ?? null,
+    contacto_nome: nome,
+    contacto_email: email,
+    contacto_telefone: telefone,
+    empresa: txt(b.empresa) ?? origem?.empresa ?? null,
+    morada_envio: txt(b.morada) ?? origem?.morada_envio ?? null,
+    morada_faturacao: txt(b.morada) ?? origem?.morada_faturacao ?? null,
+    notas: txt(b.notas),
+    estado: txt(b.estado) ?? 'pendente_orcamento',
+    preco_estimado: Number.isFinite(preco) ? preco : null,
+  }).select('id').single();
+  if (error || !novo) return NextResponse.json({ error: error?.message ?? 'Erro ao criar o registo.' }, { status: 500 });
+
+  // Liga os dois pedidos na cronologia de notas
+  const curto = (id: string) => id.slice(0, 8).toUpperCase();
+  const notas = [{ pedido_id: novo.id, texto: origem ? `Registo criado a partir do pedido ${curto(origem.id)}.` : 'Registo criado manualmente.' }];
+  if (origem) notas.push({ pedido_id: origem.id, texto: `Criado o registo de ${tipo === 'reparacao' ? 'reparação' : 'encomenda'} ${curto(novo.id)}.` });
+  await admin.from('prod_orcamento_notas').insert(notas);
+
+  return NextResponse.json({ ok: true, id: novo.id });
+}
