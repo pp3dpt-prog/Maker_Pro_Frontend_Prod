@@ -153,20 +153,20 @@ export default function Dashboard() {
     // evitando sessões "penduradas" onde o cookie existe mas o token expirou.
     supabase.auth.getUser().then(async ({ data: { user }, error }) => {
       if (error || !user) {
-        router.replace('/login');
+        router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
       } else {
         await carregarDados(user.id);
       }
       if (!settled) { settled = true; setLoading(false); }
     }).catch(() => {
-      router.replace('/login');
+      router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
       if (!settled) { settled = true; setLoading(false); }
     });
 
     // Reativo: detetar logout enquanto a página está aberta
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || (!session && event === 'INITIAL_SESSION')) {
-        router.replace('/login');
+        router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         if (!settled) { settled = true; setLoading(false); }
       }
     });

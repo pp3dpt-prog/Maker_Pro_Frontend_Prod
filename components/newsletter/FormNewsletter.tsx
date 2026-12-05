@@ -22,7 +22,7 @@ export default function FormNewsletter({ compacto = false }: { compacto?: boolea
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setEstado('erro'); setMsg(j.error || 'Não foi possível subscrever.'); return; }
     setEstado('ok');
-    setMsg(j.jaAtivo ? 'Já estás inscrito. Obrigado! 🙌' : 'Quase! Enviámos-te um email — clica no link para confirmar a subscrição.');
+    setMsg(j.jaAtivo ? 'Já estás inscrito. Obrigado! 🙌' : 'Quase! Enviámos-te um email — clica no link para confirmar e recebes o código do mês Pro grátis.');
   }
 
   const input: React.CSSProperties = {
