@@ -10,6 +10,15 @@ export const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'https://pp3d.pt';
 export const LISTAS = { contas: 'Makers com conta', subscritores: 'Subscritores do formulário' } as const;
 export type Destino = keyof typeof LISTAS;
 
+// Oferta para quem subscreve (enviada no email de boas-vindas)
+export const OFERTA = {
+  nome: 'Clips de bobine PP3D',
+  stl: '/downloads/pp3d-clips-bobine.stl',
+  scad: '/downloads/pp3d-clips-bobine.scad',
+  imagem: '/newsletter/clips-bobine.png',
+};
+
+
 export type Item = { nome: string; texto: string; url: string; imagem?: string | null };
 export type Secao =
   | { tipo: 'intro'; texto: string }
