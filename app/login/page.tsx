@@ -11,7 +11,9 @@ function LoginForm() {
   const [loading, setLoading]   = useState(false);
   const router       = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo   = searchParams.get('redirect') || '/dashboard';
+  // Só caminhos do próprio site (evita redirecionar para outro domínio)
+  const pedido       = searchParams.get('redirect') || '';
+  const redirectTo   = pedido.startsWith('/') && !pedido.startsWith('//') ? pedido : '/dashboard';
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

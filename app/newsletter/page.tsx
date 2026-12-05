@@ -8,17 +8,22 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://pp3d.pt/newsletter' },
 };
 
-export default async function NewsletterPage({ searchParams }: { searchParams: Promise<{ confirmado?: string; erro?: string }> }) {
+export default async function NewsletterPage({ searchParams }: { searchParams: Promise<{ confirmado?: string; erro?: string; codigo?: string }> }) {
   const sp = await searchParams;
   return (
     <main style={{ minHeight: '70vh', background: '#080c10', color: '#f1f5f9', fontFamily: 'Inter, Arial, sans-serif', padding: '64px 24px' }}>
       <div style={{ maxWidth: 640, margin: '0 auto' }}>
         {sp.confirmado && (
           <div style={{ background: '#14532d', border: '1px solid #166534', borderRadius: 12, padding: '14px 18px', marginBottom: 28, color: '#bbf7d0', fontSize: 15 }}>
-            ✓ Subscrição confirmada! Enviámos-te o STL por email, e também o podes descarregar já aqui:
-            <div style={{ marginTop: 12 }}>
-              <a href={OFERTA.stl} download style={{ display: 'inline-block', background: '#16a34a', color: '#fff', padding: '10px 20px', borderRadius: 10, fontWeight: 700, textDecoration: 'none' }}>⬇️ Descarregar {OFERTA.nome} (STL)</a>
-            </div>
+            ✓ Subscrição confirmada! Também te enviámos isto por email.
+            {sp.codigo && /^PRO-[A-Z0-9]{8}$/.test(sp.codigo) && (
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontSize: 13, color: '#bbf7d0' }}>O teu código para {OFERTA.nome}:</div>
+                <div style={{ fontSize: 26, fontWeight: 900, letterSpacing: '0.08em', color: '#fff', margin: '4px 0 12px' }}>{sp.codigo}</div>
+                <a href={`/dashboard?codigo=${sp.codigo}`} style={{ display: 'inline-block', background: '#2563eb', color: '#fff', padding: '10px 20px', borderRadius: 10, fontWeight: 700, textDecoration: 'none' }}>Ativar o meu mês Pro</a>
+                <div style={{ fontSize: 12, color: '#bbf7d0', marginTop: 8 }}>Cria a conta grátis (ou inicia sessão) e cola o código no Dashboard, em “Tens um código?”.</div>
+              </div>
+            )}
           </div>
         )}
         {sp.erro && (
@@ -39,8 +44,11 @@ export default async function NewsletterPage({ searchParams }: { searchParams: P
           <img src={OFERTA.imagem} alt={OFERTA.nome} width={180} height={180} style={{ borderRadius: 10, objectFit: 'cover' }} />
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={{ color: '#fbbf24', fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase' }}>🎁 Oferta de boas-vindas</div>
-            <div style={{ fontSize: 18, fontWeight: 800, margin: '4px 0 6px' }}>STL grátis: {OFERTA.nome}</div>
-            <p style={{ color: '#94a3b8', fontSize: 14, lineHeight: 1.6, margin: 0 }}>4 clips para segurar a ponta do filamento de 1,75 mm, para abas de bobine de 3 a 6 mm. Design original PP3D, sem suportes. Recebes o ficheiro assim que confirmares o email.</p>
+            <div style={{ fontSize: 18, fontWeight: 800, margin: '4px 0 6px' }}>{OFERTA.nome} grátis <span style={{ color: '#94a3b8', fontWeight: 600, fontSize: 14 }}>(valor {OFERTA.valor})</span></div>
+            <ul style={{ color: '#94a3b8', fontSize: 14, lineHeight: 1.7, margin: 0, paddingLeft: 18 }}>
+              {OFERTA.vantagens.map(v => <li key={v}>{v}</li>)}
+            </ul>
+            <div style={{ color: '#64748b', fontSize: 12, marginTop: 6 }}>Recebes o código assim que confirmares o email. Uma oferta por pessoa.</div>
           </div>
         </div>
         <FormNewsletter />

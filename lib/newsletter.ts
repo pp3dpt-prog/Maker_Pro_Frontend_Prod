@@ -10,13 +10,36 @@ export const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'https://pp3d.pt';
 export const LISTAS = { contas: 'Makers com conta', subscritores: 'Subscritores do formulário' } as const;
 export type Destino = keyof typeof LISTAS;
 
-// Oferta para quem subscreve (enviada no email de boas-vindas)
+// Oferta para quem subscreve: 1 mês de Plano Fundador Pro, com um código único por subscritor
+// (enviado no email de boas-vindas; resgata-se no dashboard; no máximo um por conta).
 export const OFERTA = {
-  nome: 'Clips de bobine PP3D',
-  stl: '/downloads/pp3d-clips-bobine.stl',
-  scad: '/downloads/pp3d-clips-bobine.scad',
-  imagem: '/newsletter/clips-bobine.png',
+  nome: '1 mês de Plano Fundador Pro',
+  planoId: process.env.NEWSLETTER_OFERTA_PLANO_ID || '484320c3-89df-4640-aef2-efdffd1562b0',
+  dias: 30,
+  validadeDias: 60,      // prazo para resgatar o código
+  valor: '14,90 €',
+  vantagens: ['50 downloads de modelos paramétricos', 'Licença comercial (podes vender as peças)', 'Acesso a modelos exclusivos'],
+  imagem: '/newsletter/oferta-pro.png',
 };
+
+/** Código único da oferta para este subscritor (reutiliza o que já tiver). */
+export async function codigoOferta(admin: Admin, sub: { id: string; email: string; oferta_codigo?: string | null }): Promise<string | null> {
+  if (sub.oferta_codigo) return sub.oferta_codigo;
+  const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const bytes = (await import('crypto')).randomBytes(8);
+    const codigo = 'PRO-' + Array.from(bytes, b => alfabeto[b % alfabeto.length]).join('');
+    const { error } = await admin.from('prod_cupons').insert({
+      codigo, tipo: 'plano', plano_id: OFERTA.planoId, plano_dias: OFERTA.dias, max_usos: 1, um_por_utilizador: true, ativo: true,
+      validade: new Date(Date.now() + OFERTA.validadeDias * 86400000).toISOString(), notas: `newsletter: ${sub.email}`,
+    });
+    if (!error) {
+      await admin.from('prod_newsletter_subscritores').update({ oferta_codigo: codigo }).eq('id', sub.id);
+      return codigo;
+    }
+  }
+  return null;
+}
 
 
 export type Item = { nome: string; texto: string; url: string; imagem?: string | null };

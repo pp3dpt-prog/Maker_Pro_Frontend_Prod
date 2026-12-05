@@ -1,12 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 // Cartão "Tens um código?" do dashboard: downloads gratuitos, planos, etc.
 export default function ResgatarCodigo({ onResgatado }: { onResgatado?: () => void }) {
   const [codigo, setCodigo] = useState('');
   const [aEnviar, setAEnviar] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  // Link da newsletter (/dashboard?codigo=PRO-…): preenche o código
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('codigo');
+    if (c) setCodigo(c.trim().toUpperCase().slice(0, 40));
+  }, []);
 
   async function resgatar() {
     if (!codigo.trim()) return;

@@ -57,7 +57,7 @@ export default function Footer() {
           <div style={{ maxWidth: 360 }}>
             <div style={{ color: '#f1f5f9', fontWeight: 800, fontSize: 15 }}>📰 Newsletter para makers</div>
             <p style={{ color: '#94a3b8', fontSize: 13, margin: '6px 0 0', lineHeight: 1.6 }}>
-              Semanal: modelos novos, filamentos, notícias e dicas de manutenção. 🎁 Ao subscrever recebes um STL grátis.
+              Semanal: modelos novos, filamentos, notícias e dicas de manutenção. 🎁 Ao subscrever recebes 1 mês de Plano Pro grátis.
             </p>
           </div>
           <FormNewsletter compacto />

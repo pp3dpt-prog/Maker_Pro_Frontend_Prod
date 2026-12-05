@@ -51,3 +51,8 @@ alter table public.prod_newsletter_envios enable row level security;
 alter table public.prod_newsletter_edicoes drop constraint if exists prod_newsletter_edicoes_estado_check;
 alter table public.prod_newsletter_edicoes add constraint prod_newsletter_edicoes_estado_check check (estado in ('rascunho', 'a_enviar', 'enviada', 'descartada'));
 alter table public.prod_newsletter_edicoes add column if not exists total integer;
+
+-- Oferta da newsletter: código único por subscritor (1 mês de Plano Fundador Pro). (Já aplicado.)
+alter table public.prod_newsletter_subscritores add column if not exists oferta_codigo text;
+-- resgatar_codigo(): códigos com notas 'newsletter:%' só podem ser usados uma vez por conta
+-- (ver a definição atual da função no Supabase).
