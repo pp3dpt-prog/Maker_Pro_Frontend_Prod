@@ -90,7 +90,7 @@ export default function SobrePage() {
         </h1>
         <p style={{ fontSize: 16, color: '#8a96aa', lineHeight: 1.7, maxWidth: 580, margin: '0 auto' }}>
           Somos a PP3D.pt e a PPtronica, duas marcas portuguesas sediadas em Carnaxide, Lisboa. Há mais de 15 anos
-          que reparamos eletrónica; há 2 anos que imprimimos em 3D. Agora fazemos as duas coisas debaixo do mesmo teto.
+          que reparamos eletrónica e informática; há 2 anos que imprimimos em 3D. Agora fazemos as duas coisas debaixo do mesmo teto.
         </p>
       </div>
 
@@ -104,7 +104,7 @@ export default function SobrePage() {
                 Há mais de 15 anos · PPtronica
               </p>
               <p style={paragrafo}>
-                A PPtronica nasceu para responder a uma falta real: havia cada vez menos reparadores de eletrónica,
+                A PPtronica nasceu para responder a uma falta real: havia cada vez menos reparadores de eletrónica e informática,
                 e os poucos que existiam cobravam só para dizer se o aparelho tinha arranjo. Decidimos fazer
                 diferente, com orçamentos gratuitos e sem compromisso.
               </p>
@@ -164,7 +164,7 @@ export default function SobrePage() {
               <h3 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 4px' }}>Pedro</h3>
               <p style={{ fontSize: 13, color: AZUL, fontWeight: 700, margin: '0 0 14px' }}>Fundador · programador e maker</p>
               <p style={paragrafo}>
-                Reparo eletrónica há mais de 15 anos com a PPtronica. Há 2 anos comecei a PP3D: escrevo o código
+                Reparo eletrónica e informática há mais de 15 anos com a PPtronica. Há 2 anos comecei a PP3D: escrevo o código
                 da plataforma, desenho os modelos paramétricos e imprimo as peças que saem daqui.
               </p>
               <p style={{ ...paragrafo, margin: 0 }}>
