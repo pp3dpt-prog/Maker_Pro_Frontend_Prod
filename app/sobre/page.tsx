@@ -51,7 +51,8 @@ const O_QUE_FAZEMOS: Bloco[] = [
 const COMPROMISSOS = [
   'Só vendemos modelos próprios ou com licença comercial — respeitamos o trabalho de quem desenha.',
   'Cada peça é impressa por nós, em Portugal.',
-  'Preços à vista e fatura em todas as compras.',
+  'Orçamentos de reparação gratuitos e sem compromisso — como sempre fizemos.',
+  'Reparar antes de substituir: se tem arranjo, arranjamos.',
   'Resposta humana: falas diretamente com quem desenha, imprime e repara.',
 ];
 
@@ -88,12 +89,62 @@ export default function SobrePage() {
           <span style={{ color: AZUL }}>impresso para ti.</span>
         </h1>
         <p style={{ fontSize: 16, color: '#8a96aa', lineHeight: 1.7, maxWidth: 580, margin: '0 auto' }}>
-          A PP3D.pt é um projeto português de impressão 3D, sediado em Carnaxide, Lisboa. Criamos peças únicas,
-          desenvolvemos modelos que qualquer pessoa pode personalizar e reparamos os equipamentos de quem cria.
+          Somos a PP3D.pt e a PPtronica, duas marcas portuguesas sediadas em Carnaxide, Lisboa. Há mais de 15 anos
+          que reparamos eletrónica; há 2 anos que imprimimos em 3D. Agora fazemos as duas coisas debaixo do mesmo teto.
         </p>
       </div>
 
       <div style={{ maxWidth: 820, margin: '0 auto', padding: '0 32px 80px', display: 'flex', flexDirection: 'column', gap: 56 }}>
+        {/* A nossa história */}
+        <section>
+          <h2 style={h2}>A nossa história</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ ...card, borderLeft: `3px solid ${AMBAR}` }}>
+              <p style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: AMBAR, margin: '0 0 8px' }}>
+                Há mais de 15 anos · PPtronica
+              </p>
+              <p style={paragrafo}>
+                A PPtronica nasceu para responder a uma falta real: havia cada vez menos reparadores de eletrónica,
+                e os poucos que existiam cobravam só para dizer se o aparelho tinha arranjo. Decidimos fazer
+                diferente, com orçamentos gratuitos e sem compromisso.
+              </p>
+              <p style={{ ...paragrafo, margin: 0 }}>
+                Vivemos numa época em que é mais fácil deitar fora do que arranjar. Um aparelho avaria, a peça já
+                não se vende, a marca sugere comprar um novo — e mais um equipamento que funcionava quase na
+                perfeição acaba no lixo. A PPtronica existe para contrariar isso: dar uma segunda vida ao que ainda
+                a merece, poupar dinheiro aos clientes e reduzir o desperdício.
+              </p>
+            </div>
+
+            <div style={{ ...card, borderLeft: `3px solid ${AZUL}` }}>
+              <p style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: AZUL, margin: '0 0 8px' }}>
+                Há 2 anos · PP3D
+              </p>
+              <p style={{ ...paragrafo, margin: 0 }}>
+                A PP3D começou com a impressão 3D: peças personalizadas, modelos paramétricos que qualquer pessoa
+                ajusta no browser e uma comunidade de makers que imprime em casa. Rapidamente percebemos que as duas
+                áreas falam a mesma língua.
+              </p>
+            </div>
+
+            <div style={{ ...card, borderLeft: '3px solid #34d399' }}>
+              <p style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#34d399', margin: '0 0 8px' }}>
+                Agora · as duas juntas
+              </p>
+              <p style={paragrafo}>
+                Juntar as duas marcas foi o passo natural. Uma impressora 3D é, ela própria, um equipamento
+                eletrónico — com placas, motores, sensores e cabos — e quem imprime precisa de alguém que a saiba
+                reparar. Ao mesmo tempo, a impressão 3D dá à reparação uma ferramenta nova: quando uma peça de
+                plástico partida já não existe no mercado, podemos desenhá-la e imprimi-la.
+              </p>
+              <p style={{ ...paragrafo, margin: 0 }}>
+                O objetivo continua a ser o mesmo de sempre: fazer todos os possíveis para resolver o problema de
+                cada cliente.
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* Quem sou */}
         <section>
           <h2 style={h2}>Quem está por trás</h2>
@@ -113,12 +164,12 @@ export default function SobrePage() {
               <h3 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 4px' }}>Pedro</h3>
               <p style={{ fontSize: 13, color: AZUL, fontWeight: 700, margin: '0 0 14px' }}>Fundador · programador e maker</p>
               <p style={paragrafo}>
-                Sou programador e maker. A PP3D nasceu da vontade de juntar as duas coisas: escrevo o código da
-                plataforma, desenho os modelos paramétricos e imprimo cada peça que sai daqui.
+                Reparo eletrónica há mais de 15 anos com a PPtronica. Há 2 anos comecei a PP3D: escrevo o código
+                da plataforma, desenho os modelos paramétricos e imprimo as peças que saem daqui.
               </p>
               <p style={{ ...paragrafo, margin: 0 }}>
-                Com a PPtronica levo a mesma atenção ao detalhe para a reparação de eletrónica e de impressoras 3D.
-                Quem tem uma impressora parada sabe como isso custa — e eu também.
+                Hoje levo a experiência das reparações também para as impressoras 3D. Quem tem uma impressora
+                parada sabe como isso custa — e eu também.
               </p>
             </div>
           </div>
