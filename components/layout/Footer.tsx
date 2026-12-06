@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { name: 'Makers', href: '/makers' },
   { name: 'Para Criadores', href: '/creators' },
   { name: 'Preçário', href: '/pricing' },
+  { name: 'Sobre nós', href: '/sobre' },
 ];
 
 const LEGAL_LINKS = [
