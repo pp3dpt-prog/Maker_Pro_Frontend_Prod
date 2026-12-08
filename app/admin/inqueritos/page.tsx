@@ -4,14 +4,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { s } from '@/app/admin/loja/_ui';
-import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, type Marca, type Situacao } from '@/lib/inqueritos-config';
+import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, labelComoConheceu, type Marca, type Situacao } from '@/lib/inqueritos-config';
 
 interface Inq {
   id: string; token: string; marca: Marca; situacao: Situacao; pedido_id: string | null;
   nome: string | null; email: string | null; telefone: string | null; assunto: string | null;
   canal_envio: 'email' | 'whatsapp' | 'link' | null; enviado_em: string | null; respondido_em: string | null;
   motivos: string[]; comentario: string | null; o_que_faria_avancar: string | null; avaliacao: number | null;
-  aceita_contacto: boolean; created_at: string; link: string; whatsapp: string;
+  aceita_contacto: boolean; created_at: string; como_conheceu: string | null; como_conheceu_outro: string | null; link: string; whatsapp: string;
 }
 
 const labelMotivo = (marca: Marca, id: string) => MOTIVOS[marca].find(m => m.id === id)?.label ?? id;
@@ -52,6 +52,15 @@ export default function AdminInqueritosPage() {
     return [...c.values()].sort((a, b) => b.n - a.n);
   }, [respondidos]);
   const maxN = contagem[0]?.n ?? 1;
+  const origens = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const i of respondidos) if (i.como_conheceu) {
+      const l = i.como_conheceu === 'outro' ? 'Outro' : labelComoConheceu(i.como_conheceu)!;
+      c.set(l, (c.get(l) ?? 0) + 1);
+    }
+    return [...c.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
+  }, [respondidos]);
+  const maxO = origens[0]?.n ?? 1;
 
   const lista = daMarca.filter(i => so === 'todos' || (so === 'respondidos' ? !!i.respondido_em : !i.respondido_em));
 
@@ -127,6 +136,20 @@ export default function AdminInqueritosPage() {
               ))}
             </div>
 
+            <div style={{ ...s.card, marginBottom: 20 }}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>Como nos conheceram</h3>
+              {origens.length === 0 ? <p style={{ color: '#8a96aa', margin: 0, fontSize: 14 }}>Ainda sem respostas.</p> : origens.map(c => (
+                <div key={c.label} style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
+                    <span>{c.label}</span><strong>{c.n}</strong>
+                  </div>
+                  <div style={{ height: 8, background: '#1e293b', borderRadius: 4 }}>
+                    <div style={{ width: `${(c.n / maxO) * 100}%`, height: '100%', background: '#10b981', borderRadius: 4 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               {(['todos', 'respondidos', 'pendentes'] as const).map(x => (
                 <button key={x} type="button" style={chip(so === x)} onClick={() => setSo(x)}>{x === 'todos' ? 'Todos' : x === 'respondidos' ? 'Respondidos' : 'Sem resposta'}</button>
@@ -153,6 +176,7 @@ export default function AdminInqueritosPage() {
                         {i.motivos.length > 0 && <p style={{ margin: '0 0 6px' }}>🔹 {i.motivos.map(m => labelMotivo(i.marca, m)).join(' · ')}</p>}
                         {i.avaliacao && <p style={{ margin: '0 0 6px', color: '#f59e0b' }}>{'★'.repeat(i.avaliacao)}{'☆'.repeat(5 - i.avaliacao)}</p>}
                         {i.o_que_faria_avancar && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>O que o faria avançar:</span> {i.o_que_faria_avancar}</p>}
+                        {i.como_conheceu && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Como nos conheceu:</span> {labelComoConheceu(i.como_conheceu, i.como_conheceu_outro)}</p>}
                         {i.comentario && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Comentário:</span> {i.comentario}</p>}
                         {i.aceita_contacto && <p style={{ margin: 0, color: '#86efac' }}>✅ Aceita ser contactado com nova proposta {[i.email, i.telefone].filter(Boolean).join(' · ')}</p>}
                       </div>

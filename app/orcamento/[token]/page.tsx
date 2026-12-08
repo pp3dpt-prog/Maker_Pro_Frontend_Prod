@@ -225,7 +225,7 @@ export default function OrcamentoPage() {
           {!isAceite && inqueritoToken && (
             <div style={{ background: '#0b1324', border: '1px solid #1e3a5f', borderRadius: 12, padding: '18px 16px', margin: '0 0 24px' }}>
               <p style={{ margin: '0 0 12px', fontSize: 15, color: '#e2e8f0', lineHeight: 1.5 }}>
-                Podes dizer-nos porquê? São 3 perguntas rápidas (menos de 1 minuto) e ajudam-nos mesmo a melhorar.
+                Podes dizer-nos porquê? São 4 perguntas rápidas (cerca de 1 minuto) e ajudam-nos mesmo a melhorar.
               </p>
               <a href={`/inquerito/${inqueritoToken}`}
                 style={{ display: 'inline-block', background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: 15, padding: '11px 20px', borderRadius: 10, textDecoration: 'none' }}>

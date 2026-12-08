@@ -1,5 +1,5 @@
 'use client';
-// Inquérito público de feedback (PP3D / PPtronica) — 3 perguntas rápidas, sem conta.
+// Inquérito público de feedback (PP3D / PPtronica) — 4 perguntas rápidas, sem conta.
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -11,6 +11,7 @@ interface Dados {
   assunto: string | null;
   respondido: boolean;
   motivos: { id: string; label: string }[];
+  como_conheceu: { id: string; label: string }[];
 }
 
 type Estado = 'a_carregar' | 'formulario' | 'a_enviar' | 'obrigado' | 'ja_respondido' | 'nao_encontrado';
@@ -29,6 +30,8 @@ export default function InqueritoPage() {
   const [comentario, setComentario] = useState('');
   const [avaliacao, setAvaliacao] = useState(0);
   const [contacto, setContacto] = useState(false);
+  const [comoConheceu, setComoConheceu] = useState('');
+  const [comoOutro, setComoOutro] = useState('');
   const [erro, setErro] = useState('');
 
   useEffect(() => {
@@ -45,14 +48,14 @@ export default function InqueritoPage() {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro('');
-    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao) {
+    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao && !comoConheceu) {
       setErro('Responda pelo menos a uma pergunta. 🙂');
       return;
     }
     setEstado('a_enviar');
     const r = await fetch(`/api/inquerito/${token}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ motivos, o_que_faria_avancar: avancar, comentario, avaliacao: avaliacao || undefined, aceita_contacto: contacto }),
+      body: JSON.stringify({ motivos, o_que_faria_avancar: avancar, comentario, avaliacao: avaliacao || undefined, aceita_contacto: contacto, como_conheceu: comoConheceu || undefined, como_conheceu_outro: comoOutro }),
     }).catch(() => null);
     if (r?.ok) return setEstado('obrigado');
     const j = await r?.json().catch(() => null);
@@ -110,7 +113,7 @@ export default function InqueritoPage() {
         <p style={{ color: '#475569', margin: 0, lineHeight: 1.6 }}>
           {intro}{d?.assunto ? <> <br /><span style={{ fontSize: 13, color: '#64748b' }}>Sobre: {d.assunto}</span></> : null}
         </p>
-        <p style={{ color: '#94a3b8', fontSize: 13, margin: '8px 0 0' }}>Menos de 1 minuto · todas as perguntas são opcionais</p>
+        <p style={{ color: '#94a3b8', fontSize: 13, margin: '8px 0 0' }}>Cerca de 1 minuto · todas as perguntas são opcionais</p>
 
         <p style={pergunta}>1. O que pesou mais na sua decisão? <span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 13 }}>(pode escolher vários)</span></p>
         <div style={{ display: 'grid', gap: 8 }}>
@@ -136,6 +139,22 @@ export default function InqueritoPage() {
               style={{ fontSize: 30, background: 'none', border: 'none', cursor: 'pointer', color: n <= avaliacao ? '#f59e0b' : '#cbd5e1', padding: 2 }}>★</button>
           ))}
         </div>
+
+        <p style={pergunta}>4. Como nos conheceu?</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {d?.como_conheceu.map(c => {
+            const on = comoConheceu === c.id;
+            return (
+              <button key={c.id} type="button" onClick={() => setComoConheceu(on ? '' : c.id)}
+                style={{ padding: '8px 14px', borderRadius: 999, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${on ? t.cor : '#cbd5e1'}`, background: on ? t.claro : '#fff', color: on ? t.cor : '#334155', fontWeight: on ? 700 : 500 }}>
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        {comoConheceu === 'outro' && (
+          <input style={{ ...caixa, marginTop: 10 }} value={comoOutro} onChange={e => setComoOutro(e.target.value)} maxLength={200} placeholder="Onde nos encontrou?" />
+        )}
 
         <p style={pergunta}>Mais alguma coisa que nos queira dizer?</p>
         <textarea rows={3} style={caixa} value={comentario} onChange={e => setComentario(e.target.value)} maxLength={1500} placeholder="Opcional" />

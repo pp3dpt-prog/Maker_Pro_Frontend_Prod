@@ -40,3 +40,17 @@ export const SITUACAO_LABEL: Record<Situacao, string> = {
   questao: 'Fez perguntas e não voltou',
 };
 
+
+/** "Como nos conheceu?" — escolha única; 'outro' abre um campo de texto. */
+export const COMO_CONHECEU: { id: string; label: string }[] = [
+  { id: 'google', label: 'Pesquisa no Google / Google Maps' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'recomendacao', label: 'Recomendação de um amigo ou familiar' },
+  { id: 'loja_parceira', label: 'Numa loja parceira' },
+  { id: 'ja_cliente', label: 'Já era cliente' },
+  { id: 'outro', label: 'Outro' },
+];
+export const labelComoConheceu = (id?: string | null, outro?: string | null) =>
+  !id ? null : id === 'outro' ? (outro ? `Outro: ${outro}` : 'Outro') : COMO_CONHECEU.find(c => c.id === id)?.label ?? id;

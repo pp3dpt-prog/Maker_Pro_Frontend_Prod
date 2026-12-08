@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, type Situacao } from '@/lib/inqueritos';
+import { COMO_CONHECEU, labelComoConheceu } from '@/lib/inqueritos-config';
 import { emailAdmin, REMETENTE_GERAL, type Marca } from '@/lib/remetentes';
 
 const db = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -21,6 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
     assunto: data.assunto,
     respondido: !!data.respondido_em,
     motivos: MOTIVOS[data.marca as Marca],
+    como_conheceu: COMO_CONHECEU,
   });
 }
 
@@ -28,7 +30,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const { token } = await params;
   if (!UUID.test(token)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const body = await req.json().catch(() => null) as {
-    motivos?: string[]; comentario?: string; o_que_faria_avancar?: string; avaliacao?: number; aceita_contacto?: boolean;
+    motivos?: string[]; comentario?: string; o_que_faria_avancar?: string; avaliacao?: number; aceita_contacto?: boolean; como_conheceu?: string; como_conheceu_outro?: string;
   } | null;
   if (!body) return NextResponse.json({ error: 'Pedido inválido.' }, { status: 400 });
 
@@ -43,12 +45,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const comentario = body.comentario?.trim().slice(0, 1500) || null;
   const avancar = body.o_que_faria_avancar?.trim().slice(0, 1000) || null;
   const avaliacao = Number.isInteger(body.avaliacao) && body.avaliacao! >= 1 && body.avaliacao! <= 5 ? body.avaliacao! : null;
-  if (!motivos.length && !comentario && !avancar && !avaliacao) {
+  const comoConheceu = COMO_CONHECEU.some(c => c.id === body.como_conheceu) ? body.como_conheceu! : null;
+  const comoOutro = comoConheceu === 'outro' ? body.como_conheceu_outro?.trim().slice(0, 200) || null : null;
+  if (!motivos.length && !comentario && !avancar && !avaliacao && !comoConheceu) {
     return NextResponse.json({ error: 'Responda pelo menos a uma pergunta.' }, { status: 400 });
   }
 
   const { error } = await admin.from('prod_inqueritos').update({
     motivos, comentario, o_que_faria_avancar: avancar, avaliacao,
+    como_conheceu: comoConheceu, como_conheceu_outro: comoOutro,
     aceita_contacto: !!body.aceita_contacto, respondido_em: new Date().toISOString(),
   }).eq('id', inq.id).is('respondido_em', null);
   if (error) return NextResponse.json({ error: 'Erro ao guardar. Tente novamente.' }, { status: 500 });
@@ -69,6 +74,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
           ${labels.length ? `<p style="margin:0 0 8px"><strong>Motivos:</strong> ${labels.map(esc).join(', ')}</p>` : ''}
           ${avaliacao ? `<p style="margin:0 0 8px"><strong>Atendimento:</strong> ${'★'.repeat(avaliacao)}${'☆'.repeat(5 - avaliacao)}</p>` : ''}
           ${avancar ? `<p style="margin:0 0 8px"><strong>O que o faria avançar:</strong> ${esc(avancar)}</p>` : ''}
+          ${comoConheceu ? `<p style="margin:0 0 8px"><strong>Como nos conheceu:</strong> ${esc(labelComoConheceu(comoConheceu, comoOutro) ?? '')}</p>` : ''}
           ${comentario ? `<p style="margin:0 0 8px"><strong>Comentário:</strong> ${esc(comentario)}</p>` : ''}
           <p style="margin:0 0 16px"><strong>Aceita ser contactado:</strong> ${body.aceita_contacto ? 'Sim' + (inq.email || inq.telefone ? ` (${esc([inq.email, inq.telefone].filter(Boolean).join(' · '))})` : '') : 'Não'}</p>
           <p style="margin:0"><a href="${site}/admin/inqueritos" style="color:#2563eb">Ver todos os inquéritos</a></p>

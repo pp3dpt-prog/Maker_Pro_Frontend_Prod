@@ -46,7 +46,7 @@ export default function EnviarInquerito({ pedidoId, temEmail, temTelefone }: { p
   return (
     <div>
       <p style={{ margin: '0 0 12px', fontSize: 13, color: '#8a96aa', lineHeight: 1.5 }}>
-        Para quem recusou, não respondeu ou desapareceu: 3 perguntas rápidas sobre o porquê.
+        Para quem recusou, não respondeu ou desapareceu: 4 perguntas rápidas sobre o porquê.
       </p>
       <div style={{ display: 'flex', gap: 6 }}>
         <button type="button" style={btn('#93c5fd')} disabled={aEnviar || !temEmail} onClick={() => criar('email')} title={temEmail ? '' : 'Sem email'}>✉️ Email</button>

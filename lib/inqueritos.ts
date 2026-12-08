@@ -31,7 +31,7 @@ export function mensagemWhatsApp(i: { marca: Marca; nome?: string | null; token:
   const ola = primeiroNome(i.nome) ? `Olá ${primeiroNome(i.nome)}!` : 'Olá!';
   return `${ola} Aqui é o Pedro, da ${NOME_MARCA[i.marca]}. 🙂\n\n` +
     `Estamos sempre a tentar melhorar e a sua opinião ajudava-nos muito. ` +
-    `Tem 1 minuto para responder a 3 perguntas rápidas?\n\n${linkInquerito(i.token)}\n\nObrigado!`;
+    `Tem 1 minuto para responder a 4 perguntas rápidas?\n\n${linkInquerito(i.token)}\n\nObrigado!`;
 }
 
 export function linkWhatsApp(i: { marca: Marca; nome?: string | null; telefone?: string | null; token: string }): string {
@@ -67,7 +67,7 @@ export async function enviarEmailInquerito(i: {
       html: `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;line-height:1.6">
         <p style="margin:0 0 12px">${ola}</p>
         <p style="margin:0 0 12px">${intro}</p>
-        <p style="margin:0 0 20px">São só 3 perguntas rápidas (menos de 1 minuto) e cada resposta é lida por nós.</p>
+        <p style="margin:0 0 20px">São só 4 perguntas rápidas (cerca de 1 minuto) e cada resposta é lida por nós.</p>
         <p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${cor};color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px">Responder ao inquérito</a></p>
         <p style="margin:0 0 4px">Obrigado,<br>Pedro — ${marca}</p>
         <p style="margin:24px 0 0;font-size:12px;color:#94a3b8">Se preferir, pode simplesmente responder a este email.</p>
