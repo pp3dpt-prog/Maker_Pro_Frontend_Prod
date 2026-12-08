@@ -48,9 +48,13 @@ export function categoriaDescricao(nome: string, descricaoBd?: string | null): s
 }
 
 export function prazoEntrega(
-  opts: { stockTotal: number; sobEncomenda: boolean },
+  opts: { stockTotal: number; sobEncomenda: boolean; filamento?: boolean },
   cfg: PrazoConfig = PRAZO_DEFAULT,
 ): { tipo: 'stock' | 'producao'; label: string; dias: string } {
+  // Filamentos: prazo de produção (3 a 5 dias úteis) e sempre com confirmação de disponibilidade.
+  if (opts.filamento) {
+    return { tipo: 'producao', label: 'Sob consulta', dias: `${cfg.prazo_producao_min} a ${cfg.prazo_producao_max} dias úteis, após confirmação de disponibilidade` };
+  }
   if (!opts.sobEncomenda && opts.stockTotal > 0) {
     return { tipo: 'stock', label: 'Em stock', dias: `${cfg.prazo_stock_min} a ${cfg.prazo_stock_max} dias úteis` };
   }
