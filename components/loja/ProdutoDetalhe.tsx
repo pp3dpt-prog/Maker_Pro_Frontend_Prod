@@ -45,7 +45,7 @@ export default function ProdutoDetalhe({
   const stockParaPrazo = temVariantes
     ? (varSel?.stock ?? variantes.reduce((a, v) => a + v.stock, 0))
     : produto.stock;
-  const prazo = prazoEntrega({ stockTotal: stockParaPrazo, sobEncomenda: produto.sob_encomenda }, prazoCfg);
+  const prazo = prazoEntrega({ stockTotal: stockParaPrazo, sobEncomenda: produto.sob_encomenda, filamento: produto.tipo === 'filamento' }, prazoCfg);
 
   const semStock = temVariantes ? (varSel ? varSel.stock <= 0 : true) : produto.stock <= 0;
 

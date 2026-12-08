@@ -111,7 +111,7 @@ export default async function FilamentosPage({ searchParams }: { searchParams: P
           const det = f.prod_loja_filamento_detalhes;
           const cores = f.prod_loja_variantes.filter(v => v.ativo).sort((a, b) => a.ordem - b.ordem);
           const preco = precoDesde(f);
-          const prazo = prazoEntrega({ stockTotal: stockTotal(f), sobEncomenda: f.sob_encomenda }, prazoCfg);
+          const prazo = prazoEntrega({ stockTotal: stockTotal(f), sobEncomenda: f.sob_encomenda, filamento: true }, prazoCfg);
           return (
             <Link key={f.id} href={`/produto/${f.slug}`} style={{ textDecoration: 'none', display: 'flex', flexDirection: 'column', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 16, overflow: 'hidden' }}>
               <div style={{ position: 'relative', aspectRatio: '1', background: '#0a1120', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
