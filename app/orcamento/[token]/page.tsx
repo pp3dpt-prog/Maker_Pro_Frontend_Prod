@@ -38,6 +38,7 @@ export default function OrcamentoPage() {
   const [orcamento, setOrcamento] = useState<OrcamentoData | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [estadoFinal, setEstadoFinal] = useState('');
+  const [inqueritoToken, setInqueritoToken] = useState<string | null>(null);
 
   const responder = useCallback(async (resposta: 'aceitar' | 'recusar') => {
     setPageState('responding');
@@ -63,6 +64,7 @@ export default function OrcamentoPage() {
       }
 
       setEstadoFinal(json.estado);
+      if (json.inquerito_token) setInqueritoToken(json.inquerito_token);
       setPageState(resposta === 'aceitar' ? 'success_aceite' : 'success_recusado');
     } catch {
       setErrorMsg('Erro de ligação. Tenta novamente.');
@@ -220,6 +222,17 @@ export default function OrcamentoPage() {
               ? 'Ótimo! Entraremos em contacto contigo em breve para combinar os detalhes e dar início à produção.'
               : 'Compreendemos. Se mudares de ideias ou quiseres explorar outras opções, não hesites em contactar-nos.'}
           </p>
+          {!isAceite && inqueritoToken && (
+            <div style={{ background: '#0b1324', border: '1px solid #1e3a5f', borderRadius: 12, padding: '18px 16px', margin: '0 0 24px' }}>
+              <p style={{ margin: '0 0 12px', fontSize: 15, color: '#e2e8f0', lineHeight: 1.5 }}>
+                Podes dizer-nos porquê? São umas perguntas rápidas (cerca de 1 minuto) e ajudam-nos mesmo a melhorar.
+              </p>
+              <a href={`/inquerito/${inqueritoToken}`}
+                style={{ display: 'inline-block', background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: 15, padding: '11px 20px', borderRadius: 10, textDecoration: 'none' }}>
+                Responder ao inquérito
+              </a>
+            </div>
+          )}
           <a
             href="mailto:pp3d.pt@gmail.com"
             style={{ color: '#93c5fd', fontSize: 14 }}
