@@ -1,5 +1,5 @@
 'use client';
-// Inquérito público de feedback (PP3D / PPtronica) — 4 perguntas rápidas, sem conta.
+// Inquérito público de feedback da PP3D — perguntas rápidas (motivos, preço, atendimento), sem conta.
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -12,6 +12,7 @@ interface Dados {
   respondido: boolean;
   motivos: { id: string; label: string }[];
   como_conheceu: { id: string; label: string }[];
+  preco_orcamento: number | null;
 }
 
 type Estado = 'a_carregar' | 'formulario' | 'a_enviar' | 'obrigado' | 'ja_respondido' | 'nao_encontrado';
@@ -32,6 +33,10 @@ export default function InqueritoPage() {
   const [contacto, setContacto] = useState(false);
   const [comoConheceu, setComoConheceu] = useState('');
   const [comoOutro, setComoOutro] = useState('');
+  const [precoJusto, setPrecoJusto] = useState('');
+  const [maisBarato, setMaisBarato] = useState<boolean | null>(null);
+  const [precoConc, setPrecoConc] = useState('');
+  const [ondeConc, setOndeConc] = useState('');
   const [erro, setErro] = useState('');
 
   useEffect(() => {
@@ -48,14 +53,15 @@ export default function InqueritoPage() {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro('');
-    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao && !comoConheceu) {
+    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao && !comoConheceu && !precoJusto.trim() && maisBarato === null) {
       setErro('Responda pelo menos a uma pergunta. 🙂');
       return;
     }
     setEstado('a_enviar');
     const r = await fetch(`/api/inquerito/${token}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ motivos, o_que_faria_avancar: avancar, comentario, avaliacao: avaliacao || undefined, aceita_contacto: contacto, como_conheceu: comoConheceu || undefined, como_conheceu_outro: comoOutro }),
+      body: JSON.stringify({ motivos, o_que_faria_avancar: avancar, comentario, avaliacao: avaliacao || undefined, aceita_contacto: contacto, como_conheceu: comoConheceu || undefined, como_conheceu_outro: comoOutro,
+        preco_justo: precoJusto.trim() || undefined, encontrou_mais_barato: maisBarato, preco_concorrencia: precoConc.trim() || undefined, onde_concorrencia: ondeConc }),
     }).catch(() => null);
     if (r?.ok) return setEstado('obrigado');
     const j = await r?.json().catch(() => null);
@@ -128,11 +134,42 @@ export default function InqueritoPage() {
           })}
         </div>
 
-        <p style={pergunta}>2. O que o(a) teria feito avançar connosco?</p>
+        <p style={pergunta}>2. Que preço lhe teria parecido justo?</p>
+        {d?.preco_orcamento != null && (
+          <p style={{ margin: '0 0 8px', fontSize: 14, color: '#475569' }}>O nosso orçamento foi de <strong>{Number(d.preco_orcamento).toFixed(2).replace('.', ',')} €</strong>.</p>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input inputMode="decimal" style={{ ...caixa, maxWidth: 160 }} value={precoJusto} onChange={e => setPrecoJusto(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="Ex.: 15" />
+          <span style={{ fontSize: 15, color: '#475569' }}>€</span>
+        </div>
+
+        <p style={pergunta}>3. Encontrou mais barato noutro sítio?</p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {([[true, 'Sim'], [false, 'Não']] as const).map(([v, l]) => {
+            const on = maisBarato === v;
+            return (
+              <button key={l} type="button" onClick={() => setMaisBarato(on ? null : v)}
+                style={{ padding: '8px 20px', borderRadius: 999, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${on ? t.cor : '#cbd5e1'}`, background: on ? t.claro : '#fff', color: on ? t.cor : '#334155', fontWeight: on ? 700 : 500 }}>
+                {l}
+              </button>
+            );
+          })}
+        </div>
+        {maisBarato && (
+          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input inputMode="decimal" style={{ ...caixa, maxWidth: 160 }} value={precoConc} onChange={e => setPrecoConc(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="Quanto?" />
+              <span style={{ fontSize: 15, color: '#475569' }}>€</span>
+            </div>
+            <input style={caixa} value={ondeConc} onChange={e => setOndeConc(e.target.value)} maxLength={200} placeholder="Onde? (loja, site, marketplace…)" />
+          </div>
+        )}
+
+        <p style={pergunta}>4. O que o(a) teria feito avançar connosco?</p>
         <textarea rows={3} style={caixa} value={avancar} onChange={e => setAvancar(e.target.value)} maxLength={1000}
           placeholder="Ex.: um preço até X €, um prazo mais curto, mais explicação sobre o orçamento…" />
 
-        <p style={pergunta}>3. Como avalia o nosso atendimento?</p>
+        <p style={pergunta}>5. Como avalia o nosso atendimento?</p>
         <div style={{ display: 'flex', gap: 6 }}>
           {[1, 2, 3, 4, 5].map(n => (
             <button key={n} type="button" onClick={() => setAvaliacao(n === avaliacao ? 0 : n)} aria-label={`${n} estrelas`}
@@ -140,7 +177,7 @@ export default function InqueritoPage() {
           ))}
         </div>
 
-        <p style={pergunta}>4. Como nos conheceu?</p>
+        <p style={pergunta}>6. Como nos conheceu?</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {d?.como_conheceu.map(c => {
             const on = comoConheceu === c.id;

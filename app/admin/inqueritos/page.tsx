@@ -1,5 +1,5 @@
 'use client';
-// Admin — inquéritos de feedback (PP3D / PPtronica): estatísticas dos motivos, envio de
+// Admin — inquéritos de feedback da PP3D: estatísticas dos motivos e do preço, envio de
 // inquéritos avulsos (quem fez perguntas por telefone/WhatsApp/email e desapareceu) e respostas.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -11,7 +11,9 @@ interface Inq {
   nome: string | null; email: string | null; telefone: string | null; assunto: string | null;
   canal_envio: 'email' | 'whatsapp' | 'link' | null; enviado_em: string | null; respondido_em: string | null;
   motivos: string[]; comentario: string | null; o_que_faria_avancar: string | null; avaliacao: number | null;
-  aceita_contacto: boolean; created_at: string; como_conheceu: string | null; como_conheceu_outro: string | null; link: string; whatsapp: string;
+  aceita_contacto: boolean; created_at: string; como_conheceu: string | null; como_conheceu_outro: string | null;
+  preco_justo: number | null; encontrou_mais_barato: boolean | null; preco_concorrencia: number | null; onde_concorrencia: string | null;
+  pedido: { preco_estimado: number | null } | null; link: string; whatsapp: string;
 }
 
 const labelMotivo = (marca: Marca, id: string) => MOTIVOS[marca].find(m => m.id === id)?.label ?? id;
@@ -20,11 +22,11 @@ const corMarca = (m: Marca) => (m === 'pptronica' ? '#67e8f9' : '#93c5fd');
 export default function AdminInqueritosPage() {
   const [itens, setItens] = useState<Inq[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filtro, setFiltro] = useState<'todas' | Marca>('todas');
+  const filtro = 'pp3d' as const; // inquéritos só da PP3D
   const [so, setSo] = useState<'todos' | 'respondidos' | 'pendentes'>('todos');
 
   // Novo inquérito avulso
-  const [nv, setNv] = useState({ marca: 'pptronica' as Marca, situacao: 'questao' as Situacao, nome: '', telefone: '', email: '', assunto: '' });
+  const [nv, setNv] = useState({ marca: 'pp3d' as Marca, situacao: 'questao' as Situacao, nome: '', telefone: '', email: '', assunto: '' });
   const [msg, setMsg] = useState('');
   const [aEnviar, setAEnviar] = useState(false);
 
@@ -37,7 +39,7 @@ export default function AdminInqueritosPage() {
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
-  const daMarca = useMemo(() => itens.filter(i => filtro === 'todas' || i.marca === filtro), [itens, filtro]);
+  const daMarca = useMemo(() => itens.filter(i => i.marca === filtro), [itens]);
   const respondidos = daMarca.filter(i => i.respondido_em);
   const enviados = daMarca.filter(i => i.enviado_em || i.respondido_em);
   const taxa = enviados.length ? Math.round((respondidos.length / enviados.length) * 100) : 0;
@@ -61,6 +63,23 @@ export default function AdminInqueritosPage() {
     return [...c.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
   }, [respondidos]);
   const maxO = origens[0]?.n ?? 1;
+  const precos = useMemo(() => {
+    const comJusto = respondidos.filter(i => i.preco_justo != null);
+    const comAmbos = comJusto.filter(i => i.pedido?.preco_estimado);
+    const difs = comAmbos.map(i => (Number(i.preco_justo) - Number(i.pedido!.preco_estimado)) / Number(i.pedido!.preco_estimado) * 100);
+    const resp = respondidos.filter(i => i.encontrou_mais_barato != null);
+    const baratos = resp.filter(i => i.encontrou_mais_barato);
+    const comConc = baratos.filter(i => i.preco_concorrencia != null && i.pedido?.preco_estimado);
+    const difsConc = comConc.map(i => (Number(i.preco_concorrencia) - Number(i.pedido!.preco_estimado)) / Number(i.pedido!.preco_estimado) * 100);
+    const media = (a: number[]) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
+    return {
+      nJusto: comJusto.length, difJusto: media(difs), nAmbos: comAmbos.length,
+      nResp: resp.length, nBaratos: baratos.length, difConc: media(difsConc), nConc: comConc.length,
+      onde: baratos.map(i => i.onde_concorrencia).filter(Boolean) as string[],
+    };
+  }, [respondidos]);
+  const pct = (n: number | null) => (n == null ? '—' : `${n > 0 ? '+' : ''}${n}%`);
+  const eur = (n: number | null | undefined) => (n == null ? '—' : `${Number(n).toFixed(2).replace('.', ',')} €`);
 
   const lista = daMarca.filter(i => so === 'todos' || (so === 'respondidos' ? !!i.respondido_em : !i.respondido_em));
 
@@ -102,16 +121,12 @@ export default function AdminInqueritosPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <div>
             <h1 style={s.h1}>📝 Inquéritos de feedback</h1>
-            <p style={{ ...s.sub, margin: 0 }}>Porque é que não avançaram connosco — PP3D e PPtronica.</p>
+            <p style={{ ...s.sub, margin: 0 }}>Porque é que não avançaram connosco na PP3D — motivos, preço e como nos conheceram.</p>
           </div>
           <Link href="/admin" style={s.btnGhost}>← Admin</Link>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, margin: '20px 0' }}>
-          {(['todas', 'pp3d', 'pptronica'] as const).map(m => (
-            <button key={m} type="button" style={chip(filtro === m)} onClick={() => setFiltro(m)}>{m === 'todas' ? 'Todas as marcas' : NOME_MARCA[m]}</button>
-          ))}
-        </div>
+        <div style={{ height: 20 }} />
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
           {stat('Enviados', enviados.length)}
@@ -122,6 +137,29 @@ export default function AdminInqueritosPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 20, alignItems: 'start' }}>
           <div>
+            <div style={{ ...s.card, marginBottom: 20 }}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>💶 Preço</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                <div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>Preço justo vs. o nosso orçamento</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: precos.difJusto != null && precos.difJusto < 0 ? '#fbbf24' : '#f1f5f9' }}>{pct(precos.difJusto)}</div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>média de {precos.nAmbos} resposta(s)</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>Encontraram mais barato</div>
+                  <div style={{ fontSize: 22, fontWeight: 800 }}>{precos.nBaratos}/{precos.nResp}</div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>{precos.nResp ? Math.round(precos.nBaratos / precos.nResp * 100) : 0}% de quem respondeu</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>Concorrência vs. o nosso orçamento</div>
+                  <div style={{ fontSize: 22, fontWeight: 800 }}>{pct(precos.difConc)}</div>
+                  <div style={{ fontSize: 12, color: '#8a96aa' }}>média de {precos.nConc} resposta(s)</div>
+                </div>
+              </div>
+              {precos.onde.length > 0 && <p style={{ margin: '14px 0 0', fontSize: 13, color: '#cbd5e1' }}><span style={{ color: '#8a96aa' }}>Onde encontraram mais barato:</span> {precos.onde.join(' · ')}</p>}
+              <p style={{ margin: '12px 0 0', fontSize: 12, color: '#64748b' }}>Valores negativos = os clientes esperavam pagar menos do que o orçamento.</p>
+            </div>
+
             <div style={{ ...s.card, marginBottom: 20 }}>
               <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>Motivos mais escolhidos</h3>
               {contagem.length === 0 ? <p style={{ color: '#8a96aa', margin: 0, fontSize: 14 }}>Ainda sem respostas.</p> : contagem.map(c => (
@@ -175,6 +213,14 @@ export default function AdminInqueritosPage() {
                       <div style={{ fontSize: 14, color: '#cbd5e1', lineHeight: 1.6 }}>
                         {i.motivos.length > 0 && <p style={{ margin: '0 0 6px' }}>🔹 {i.motivos.map(m => labelMotivo(i.marca, m)).join(' · ')}</p>}
                         {i.avaliacao && <p style={{ margin: '0 0 6px', color: '#f59e0b' }}>{'★'.repeat(i.avaliacao)}{'☆'.repeat(5 - i.avaliacao)}</p>}
+                        {(i.preco_justo != null || i.encontrou_mais_barato != null) && (
+                          <p style={{ margin: '0 0 6px' }}>
+                            💶 Orçamento {eur(i.pedido?.preco_estimado)}
+                            {i.preco_justo != null && <> · achava justo <strong>{eur(i.preco_justo)}</strong></>}
+                            {i.encontrou_mais_barato === false && <> · não encontrou mais barato</>}
+                            {i.encontrou_mais_barato && <> · encontrou mais barato{i.preco_concorrencia != null && <> por <strong>{eur(i.preco_concorrencia)}</strong></>}{i.onde_concorrencia && <> em {i.onde_concorrencia}</>}</>}
+                          </p>
+                        )}
                         {i.o_que_faria_avancar && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>O que o faria avançar:</span> {i.o_que_faria_avancar}</p>}
                         {i.como_conheceu && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Como nos conheceu:</span> {labelComoConheceu(i.como_conheceu, i.como_conheceu_outro)}</p>}
                         {i.comentario && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Comentário:</span> {i.comentario}</p>}
@@ -197,11 +243,6 @@ export default function AdminInqueritosPage() {
             <p style={{ margin: '0 0 16px', fontSize: 13, color: '#8a96aa', lineHeight: 1.5 }}>
               Para quem falou contigo por telefone, WhatsApp ou email e não voltou. (Para pedidos do site, usa o botão na página do pedido.)
             </p>
-            <label style={s.label}>Marca</label>
-            <select style={{ ...s.input, marginBottom: 12 }} value={nv.marca} onChange={e => setNv(v => ({ ...v, marca: e.target.value as Marca }))}>
-              <option value="pptronica">PPtronica (reparações)</option>
-              <option value="pp3d">PP3D (impressão 3D)</option>
-            </select>
             <label style={s.label}>Situação</label>
             <select style={{ ...s.input, marginBottom: 12 }} value={nv.situacao} onChange={e => setNv(v => ({ ...v, situacao: e.target.value as Situacao }))}>
               <option value="questao">Fez perguntas e não voltou</option>
