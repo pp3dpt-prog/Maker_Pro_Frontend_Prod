@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient as createAdmin } from '@supabase/supabase-js';
+import { criarInquerito } from '@/lib/inqueritos';
+import { marcaDoPedido } from '@/lib/remetentes';
 
 export async function POST(request: NextRequest) {
   let body: { token: string; resposta: 'aceitar' | 'recusar' };
@@ -26,7 +28,7 @@ export async function POST(request: NextRequest) {
   // 1. Fetch order by token
   const { data: pedido, error: fetchError } = await admin
     .from('prod_pedidos_orcamento')
-    .select('id, contacto_nome, contacto_email, design_nome, preco_estimado, estado, token_expira_em')
+    .select('id, contacto_nome, contacto_email, contacto_telefone, design_nome, equipamento, tipo_pedido, preco_estimado, estado, token_expira_em')
     .eq('token_resposta', token)
     .maybeSingle();
 
@@ -52,6 +54,24 @@ export async function POST(request: NextRequest) {
   if (updateError) {
     console.error('[orcamento/responder] update error:', updateError);
     return NextResponse.json({ error: 'Erro ao guardar resposta.' }, { status: 500 });
+  }
+
+  // 3b. Recusou → cria logo o inquérito de feedback; a página de resposta mostra-o ao cliente.
+  let inqueritoToken: string | null = null;
+  if (novoEstado === 'recusado') {
+    try {
+      const r = await criarInquerito(admin, {
+        marca: marcaDoPedido(pedido), situacao: 'recusou', canal: 'link', pedido_id: pedido.id,
+        nome: pedido.contacto_nome, email: pedido.contacto_email, telefone: pedido.contacto_telefone,
+        assunto: pedido.equipamento ?? pedido.design_nome,
+      });
+      if (!('error' in r)) {
+        inqueritoToken = r.inquerito.token;
+        await admin.from('prod_inqueritos').update({ enviado_em: new Date().toISOString() }).eq('id', r.inquerito.id);
+      }
+    } catch (e) {
+      console.error('[orcamento/responder] inquérito:', e);
+    }
   }
 
   // 4. Notify admin
@@ -86,5 +106,5 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, estado: novoEstado });
+  return NextResponse.json({ ok: true, estado: novoEstado, inquerito_token: inqueritoToken });
 }

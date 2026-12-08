@@ -31,7 +31,7 @@ export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
   // Páginas onde não forçamos a escolha de persona (evita loop/bloqueio do próprio fluxo).
-  const SEM_GATE_BEM_VINDO = ['/bem-vindo', '/login', '/register', '/auth', '/logout'];
+  const SEM_GATE_BEM_VINDO = ['/bem-vindo', '/login', '/register', '/auth', '/logout', '/inquerito', '/orcamento'];
 
   if (path.startsWith('/admin')) {
     if (!user) {

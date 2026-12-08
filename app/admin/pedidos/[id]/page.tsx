@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { confirmar, avisar } from '@/lib/admin/dialogo';
 import NotasPedido, { EstadoPedido } from '@/components/admin/pedidos/NotasPedido';
+import EnviarInquerito from '@/components/admin/inqueritos/EnviarInquerito';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -439,6 +440,10 @@ export default function AdminPedidoDetailPage() {
             <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '20px 24px', marginBottom: 20 }}>
               <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Estado</h3>
               <EstadoPedido pedidoId={pedido.id} estado={pedido.estado} onChange={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
+            </div>
+            <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '20px 24px', marginBottom: 20 }}>
+              <h3 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 700 }}>📝 Inquérito de feedback</h3>
+              <EnviarInquerito pedidoId={pedido.id} temEmail={!!pedido.contacto_email} temTelefone={!!pedido.contacto_telefone} />
             </div>
             <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '24px', position: 'sticky', top: 24 }}>
               <h3 style={{ margin: '0 0 20px', fontSize: 16, fontWeight: 700 }}>Enviar orçamento</h3>
