@@ -1,4 +1,4 @@
-// Cron diário — inquéritos de feedback automáticos (só PP3D; as reparações PPtronica ficam de fora):
+// Cron diário — inquéritos de feedback automáticos (PP3D e PPtronica, cada um com o seu inquérito):
 //  1. Orçamentos enviados sem resposta: quando o link do orçamento expira (7 dias), envia por
 //     email o inquérito "não respondeu" (uma vez por pedido; só orçamentos expirados há < 30 dias).
 //  2. Quem recusou e viu o inquérito no ecrã mas não respondeu: passados 2 dias, recebe-o uma
@@ -31,7 +31,6 @@ export async function GET(req: NextRequest) {
   const { data: pedidos } = await admin.from('prod_pedidos_orcamento')
     .select('id, tipo_pedido, contacto_nome, contacto_email, contacto_telefone, design_nome, equipamento, token_expira_em')
     .eq('estado', 'orcamento_enviado')
-    .neq('tipo_pedido', 'reparacao') // inquéritos só da PP3D
     .not('contacto_email', 'is', null)
     .lt('token_expira_em', new Date(agora).toISOString())
     .gt('token_expira_em', new Date(agora - 30 * DIA).toISOString());

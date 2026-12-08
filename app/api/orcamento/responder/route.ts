@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
 
   // 3b. Recusou → cria logo o inquérito de feedback; a página de resposta mostra-o ao cliente.
   let inqueritoToken: string | null = null;
-  if (novoEstado === 'recusado' && marcaDoPedido(pedido) === 'pp3d') {
+  if (novoEstado === 'recusado') {
     try {
       const r = await criarInquerito(admin, {
         marca: marcaDoPedido(pedido), situacao: 'recusou', canal: 'link', pedido_id: pedido.id,

@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   const admin = db();
 
   let dados = {
-    marca: 'pp3d' as Marca, // por agora os inquéritos são só da PP3D
+    marca: (b.marca === 'pptronica' ? 'pptronica' : 'pp3d') as Marca,
     situacao: (['recusou', 'sem_resposta', 'questao'].includes(b.situacao ?? '') ? b.situacao : 'questao') as Situacao,
     nome: b.nome ?? null, email: b.email ?? null, telefone: b.telefone ?? null, assunto: b.assunto ?? null,
     pedido_id: null as string | null,
@@ -42,7 +42,6 @@ export async function POST(req: NextRequest) {
       .select('id, tipo_pedido, estado, contacto_nome, contacto_email, contacto_telefone, design_nome, equipamento')
       .eq('id', b.pedido_id).maybeSingle();
     if (!p) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
-    if (marcaDoPedido(p) !== 'pp3d') return NextResponse.json({ error: 'Os inquéritos são só para pedidos da PP3D.' }, { status: 400 });
     dados = {
       marca: marcaDoPedido(p),
       situacao: b.situacao ?? (p.estado === 'recusado' ? 'recusou' : p.estado === 'orcamento_enviado' ? 'sem_resposta' : 'questao'),

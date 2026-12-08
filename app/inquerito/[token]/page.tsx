@@ -1,5 +1,5 @@
 'use client';
-// Inquérito público de feedback da PP3D — perguntas rápidas (motivos, preço, atendimento), sem conta.
+// Inquérito público de feedback (PP3D ou PPtronica, conforme o token) — perguntas rápidas sobre motivos, preço e atendimento, sem conta.
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -134,7 +134,7 @@ export default function InqueritoPage() {
           })}
         </div>
 
-        <p style={pergunta}>2. Que preço lhe teria parecido justo?</p>
+        <p style={pergunta}>2. {d?.marca === 'pptronica' ? 'Que preço lhe teria parecido justo para a reparação?' : 'Que preço lhe teria parecido justo?'}</p>
         {d?.preco_orcamento != null && (
           <p style={{ margin: '0 0 8px', fontSize: 14, color: '#475569' }}>O nosso orçamento foi de <strong>{Number(d.preco_orcamento).toFixed(2).replace('.', ',')} €</strong>.</p>
         )}
@@ -143,7 +143,7 @@ export default function InqueritoPage() {
           <span style={{ fontSize: 15, color: '#475569' }}>€</span>
         </div>
 
-        <p style={pergunta}>3. Encontrou mais barato noutro sítio?</p>
+        <p style={pergunta}>3. {d?.marca === 'pptronica' ? 'Encontrou reparação mais barata noutro sítio?' : 'Encontrou mais barato noutro sítio?'}</p>
         <div style={{ display: 'flex', gap: 8 }}>
           {([[true, 'Sim'], [false, 'Não']] as const).map(([v, l]) => {
             const on = maisBarato === v;
@@ -161,13 +161,13 @@ export default function InqueritoPage() {
               <input inputMode="decimal" style={{ ...caixa, maxWidth: 160 }} value={precoConc} onChange={e => setPrecoConc(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="Quanto?" />
               <span style={{ fontSize: 15, color: '#475569' }}>€</span>
             </div>
-            <input style={caixa} value={ondeConc} onChange={e => setOndeConc(e.target.value)} maxLength={200} placeholder="Onde? (loja, site, marketplace…)" />
+            <input style={caixa} value={ondeConc} onChange={e => setOndeConc(e.target.value)} maxLength={200} placeholder={d?.marca === 'pptronica' ? 'Onde? (outra loja de reparação, assistência da marca…)' : 'Onde? (loja, site, marketplace…)'} />
           </div>
         )}
 
         <p style={pergunta}>4. O que o(a) teria feito avançar connosco?</p>
         <textarea rows={3} style={caixa} value={avancar} onChange={e => setAvancar(e.target.value)} maxLength={1000}
-          placeholder="Ex.: um preço até X €, um prazo mais curto, mais explicação sobre o orçamento…" />
+          placeholder={d?.marca === 'pptronica' ? 'Ex.: um preço até X €, reparação mais rápida, recolha em casa, garantia…' : 'Ex.: um preço até X €, um prazo mais curto, mais explicação sobre o orçamento…'} />
 
         <p style={pergunta}>5. Como avalia o nosso atendimento?</p>
         <div style={{ display: 'flex', gap: 6 }}>

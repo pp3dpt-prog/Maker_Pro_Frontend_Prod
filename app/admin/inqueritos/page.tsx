@@ -1,5 +1,5 @@
 'use client';
-// Admin — inquéritos de feedback da PP3D: estatísticas dos motivos e do preço, envio de
+// Admin — inquéritos de feedback (separadores PP3D / PPtronica): estatísticas dos motivos e do preço, envio de
 // inquéritos avulsos (quem fez perguntas por telefone/WhatsApp/email e desapareceu) e respostas.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -22,7 +22,7 @@ const corMarca = (m: Marca) => (m === 'pptronica' ? '#67e8f9' : '#93c5fd');
 export default function AdminInqueritosPage() {
   const [itens, setItens] = useState<Inq[]>([]);
   const [loading, setLoading] = useState(true);
-  const filtro = 'pp3d' as const; // inquéritos só da PP3D
+  const [filtro, setFiltro] = useState<Marca>('pp3d'); // cada marca tem o seu inquérito
   const [so, setSo] = useState<'todos' | 'respondidos' | 'pendentes'>('todos');
 
   // Novo inquérito avulso
@@ -39,7 +39,8 @@ export default function AdminInqueritosPage() {
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
-  const daMarca = useMemo(() => itens.filter(i => i.marca === filtro), [itens]);
+  const daMarca = useMemo(() => itens.filter(i => i.marca === filtro), [itens, filtro]);
+  useEffect(() => { setNv(v => ({ ...v, marca: filtro })); }, [filtro]);
   const respondidos = daMarca.filter(i => i.respondido_em);
   const enviados = daMarca.filter(i => i.enviado_em || i.respondido_em);
   const taxa = enviados.length ? Math.round((respondidos.length / enviados.length) * 100) : 0;
@@ -121,12 +122,18 @@ export default function AdminInqueritosPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <div>
             <h1 style={s.h1}>📝 Inquéritos de feedback</h1>
-            <p style={{ ...s.sub, margin: 0 }}>Porque é que não avançaram connosco na PP3D — motivos, preço e como nos conheceram.</p>
+            <p style={{ ...s.sub, margin: 0 }}>Porque é que não avançaram connosco — motivos, preço e como nos conheceram. Cada marca tem o seu inquérito.</p>
           </div>
           <Link href="/admin" style={s.btnGhost}>← Admin</Link>
         </div>
 
-        <div style={{ height: 20 }} />
+        <div style={{ display: 'flex', gap: 8, margin: '20px 0' }}>
+          {(['pp3d', 'pptronica'] as const).map(m => (
+            <button key={m} type="button" style={chip(filtro === m)} onClick={() => setFiltro(m)}>
+              {m === 'pp3d' ? '🖨️ PP3D' : '🔧 PPtronica'} <span style={{ opacity: 0.6 }}>({itens.filter(i => i.marca === m).length})</span>
+            </button>
+          ))}
+        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
           {stat('Enviados', enviados.length)}
@@ -239,7 +246,7 @@ export default function AdminInqueritosPage() {
           </div>
 
           <div style={{ ...s.card, position: 'sticky', top: 24 }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Novo inquérito</h3>
+            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Novo inquérito {NOME_MARCA[filtro]}</h3>
             <p style={{ margin: '0 0 16px', fontSize: 13, color: '#8a96aa', lineHeight: 1.5 }}>
               Para quem falou contigo por telefone, WhatsApp ou email e não voltou. (Para pedidos do site, usa o botão na página do pedido.)
             </p>
