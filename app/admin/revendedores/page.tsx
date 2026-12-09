@@ -8,8 +8,10 @@ import ParceiroFicheiros from '@/components/ParceiroFicheiros';
 import EncomendasParceiros from '@/components/admin/revendedores/EncomendasParceiros';
 import { PRAZOS, prazoLabel } from '@/lib/revendedores';
 
-type Morada = { nome?: string; morada?: string; codigo_postal?: string; cidade?: string; telefone?: string };
-type Condicoes = { nome_loja: string | null; desconto_percent: number; pagamentos: string[]; morada: Morada | null; nif: string | null; notas: string | null; ativo: boolean };
+type Morada = { nome?: string; morada?: string; codigo_postal?: string; cidade?: string; telefone?: string; usar?: 'propria' | 'contacto' };
+type Faturacao = { usar?: 'envio' | 'contacto' | 'outra'; nome?: string; morada?: string; codigo_postal?: string; cidade?: string };
+type Contacto = { nome?: string; telefone?: string; email?: string; morada?: string; codigo_postal?: string; cidade?: string };
+type Condicoes = { nome_loja: string | null; desconto_percent: number; pagamentos: string[]; morada: Morada | null; contacto: Contacto | null; faturacao: Faturacao | null; nif: string | null; notas: string | null; ativo: boolean };
 type Rev = { user_id: string; email: string; condicoes: Condicoes | null };
 type Codigo = {
   id: string; codigo: string; descricao: string | null; tipo: 'percent' | 'valor'; valor: number; ambito: 'pedido' | 'produto';
@@ -106,6 +108,13 @@ function AbaParceiros({ revs, onGuardado }: { revs: Rev[]; onGuardado: () => voi
             <div style={{ flex: 1, minWidth: 220 }}>
               <div style={{ fontWeight: 700 }}>{r.condicoes?.nome_loja || r.email}</div>
               <div style={{ fontSize: 13, color: '#8a96aa' }}>{r.email}</div>
+              {r.condicoes?.contacto?.nome && (
+                <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 4 }}>
+                  👤 {r.condicoes.contacto.nome}
+                  {r.condicoes.contacto.telefone && <> · <a href={`tel:${r.condicoes.contacto.telefone.replace(/\s/g, '')}`} style={{ color: '#60a5fa' }}>{r.condicoes.contacto.telefone}</a></>}
+                  {r.condicoes.contacto.email && <> · <a href={`mailto:${r.condicoes.contacto.email}`} style={{ color: '#60a5fa' }}>{r.condicoes.contacto.email}</a></>}
+                </div>
+              )}
             </div>
             {r.condicoes ? (
               <>
@@ -126,7 +135,9 @@ function FormParceiro({ rev, onFechar, onGuardado }: { rev: Rev; onFechar: () =>
   const [f, setF] = useState({
     nome_loja: c?.nome_loja ?? '', desconto_percent: String(c?.desconto_percent ?? 30),
     pagamentos: c?.pagamentos ?? ['pronto'], nif: c?.nif ?? '', notas: c?.notas ?? '', ativo: c?.ativo ?? true,
-    morada: { nome: '', morada: '', codigo_postal: '', cidade: '', telefone: '', ...(c?.morada ?? {}) } as Required<Morada>,
+    morada: { nome: '', morada: '', codigo_postal: '', cidade: '', telefone: '', usar: 'propria', ...(c?.morada ?? {}) } as Required<Morada>,
+    faturacao: { usar: 'envio', nome: '', morada: '', codigo_postal: '', cidade: '', ...(c?.faturacao ?? {}) } as Required<Faturacao>,
+    contacto: { nome: '', telefone: '', email: '', morada: '', codigo_postal: '', cidade: '', ...(c?.contacto ?? {}) } as Required<Contacto>,
   });
   const [erro, setErro] = useState('');
   const [aGuardar, setAGuardar] = useState(false);
@@ -141,6 +152,9 @@ function FormParceiro({ rev, onFechar, onGuardado }: { rev: Rev; onFechar: () =>
   }
   const togglePag = (p: string) => setF(x => ({ ...x, pagamentos: x.pagamentos.includes(p) ? x.pagamentos.filter(y => y !== p) : [...x.pagamentos, p] }));
   const setM = (k: keyof Morada, v: string) => setF(x => ({ ...x, morada: { ...x.morada, [k]: v } }));
+  const setC = (k: keyof Contacto, v: string) => setF(x => ({ ...x, contacto: { ...x.contacto, [k]: v } }));
+  const setFat = (k: keyof Faturacao, v: string) => setF(x => ({ ...x, faturacao: { ...x.faturacao, [k]: v } as Required<Faturacao> }));
+  const opcao = (ativo: boolean) => ({ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #1e293b', borderRadius: 8, cursor: 'pointer', fontSize: 13, background: ativo ? 'rgba(29,78,216,0.2)' : 'transparent' });
 
   return (
     <div style={{ ...s.card, borderColor: '#1d4ed8' }}>
@@ -158,16 +172,52 @@ function FormParceiro({ rev, onFechar, onGuardado }: { rev: Rev; onFechar: () =>
           </label>
         ))}
       </div>
-      <label style={s.label}>Morada de envio (pré-preenchida no pedido)</label>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8, marginBottom: 8 }}>
-        <input style={s.input} placeholder="Nome" value={f.morada.nome} onChange={e => setM('nome', e.target.value)} />
-        <input style={s.input} placeholder="Morada" value={f.morada.morada} onChange={e => setM('morada', e.target.value)} />
+      <label style={s.label}>Pessoa de contacto</label>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 8 }}>
+        <input style={s.input} placeholder="Nome" value={f.contacto.nome} onChange={e => setC('nome', e.target.value)} />
+        <input style={s.input} placeholder="Telefone / telemóvel" inputMode="tel" value={f.contacto.telefone} onChange={e => setC('telefone', e.target.value)} />
+        <input style={s.input} placeholder="Email" type="email" value={f.contacto.email} onChange={e => setC('email', e.target.value)} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
-        <input style={s.input} placeholder="Código postal" value={f.morada.codigo_postal} onChange={e => setM('codigo_postal', e.target.value)} />
-        <input style={s.input} placeholder="Cidade" value={f.morada.cidade} onChange={e => setM('cidade', e.target.value)} />
-        <input style={s.input} placeholder="Telefone" value={f.morada.telefone} onChange={e => setM('telefone', e.target.value)} />
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 8, marginBottom: 18 }}>
+        <input style={s.input} placeholder="Morada" value={f.contacto.morada} onChange={e => setC('morada', e.target.value)} />
+        <input style={s.input} placeholder="Código postal" value={f.contacto.codigo_postal} onChange={e => setC('codigo_postal', e.target.value)} />
+        <input style={s.input} placeholder="Cidade" value={f.contacto.cidade} onChange={e => setC('cidade', e.target.value)} />
       </div>
+      <label style={s.label}>🚚 Morada de entrega (pré-preenchida no pedido)</label>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <label style={opcao(f.morada.usar === 'contacto')}><input type="radio" checked={f.morada.usar === 'contacto'} onChange={() => setM('usar', 'contacto')} /> Igual à do contacto</label>
+        <label style={opcao(f.morada.usar !== 'contacto')}><input type="radio" checked={f.morada.usar !== 'contacto'} onChange={() => setM('usar', 'propria')} /> Outra morada</label>
+      </div>
+      {f.morada.usar !== 'contacto' && (<>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8, marginBottom: 8 }}>
+          <input style={s.input} placeholder="Nome / loja" value={f.morada.nome} onChange={e => setM('nome', e.target.value)} />
+          <input style={s.input} placeholder="Morada" value={f.morada.morada} onChange={e => setM('morada', e.target.value)} />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 8 }}>
+          <input style={s.input} placeholder="Código postal" value={f.morada.codigo_postal} onChange={e => setM('codigo_postal', e.target.value)} />
+          <input style={s.input} placeholder="Cidade" value={f.morada.cidade} onChange={e => setM('cidade', e.target.value)} />
+          <input style={s.input} placeholder="Telefone" value={f.morada.telefone} onChange={e => setM('telefone', e.target.value)} />
+        </div>
+      </>)}
+      <div style={{ marginBottom: 18 }} />
+
+      <label style={s.label}>🧾 Morada de faturação (NIF acima)</label>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <label style={opcao(f.faturacao.usar === 'envio')}><input type="radio" checked={f.faturacao.usar === 'envio'} onChange={() => setFat('usar', 'envio')} /> Igual à de entrega</label>
+        <label style={opcao(f.faturacao.usar === 'contacto')}><input type="radio" checked={f.faturacao.usar === 'contacto'} onChange={() => setFat('usar', 'contacto')} /> Igual à do contacto</label>
+        <label style={opcao(f.faturacao.usar === 'outra')}><input type="radio" checked={f.faturacao.usar === 'outra'} onChange={() => setFat('usar', 'outra')} /> Outra morada</label>
+      </div>
+      {f.faturacao.usar === 'outra' && (<>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8, marginBottom: 8 }}>
+          <input style={s.input} placeholder="Nome / empresa" value={f.faturacao.nome} onChange={e => setFat('nome', e.target.value)} />
+          <input style={s.input} placeholder="Morada" value={f.faturacao.morada} onChange={e => setFat('morada', e.target.value)} />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+          <input style={s.input} placeholder="Código postal" value={f.faturacao.codigo_postal} onChange={e => setFat('codigo_postal', e.target.value)} />
+          <input style={s.input} placeholder="Cidade" value={f.faturacao.cidade} onChange={e => setFat('cidade', e.target.value)} />
+        </div>
+      </>)}
+      <div style={{ marginBottom: 14 }} />
       <label style={s.label}>Notas internas</label>
       <textarea style={{ ...s.input, marginBottom: 14 }} rows={2} value={f.notas} onChange={e => setF({ ...f, notas: e.target.value })} />
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, marginBottom: 16 }}>

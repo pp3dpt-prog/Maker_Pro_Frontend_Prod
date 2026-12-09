@@ -32,14 +32,18 @@ export async function GET(request: Request) {
   if (estado) q = q.eq('estado', estado);
   const [{ data, error }, { data: revs }, { data: perfis }] = await Promise.all([
     q,
-    admin.from('prod_revendedores').select('user_id, nome_loja'),
+    admin.from('prod_revendedores').select('user_id, nome_loja, contacto, faturacao, morada, nif'),
     admin.from('prod_perfis').select('id, email').eq('tipo_utilizador', 'revendedor'),
   ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const nomes: Record<string, string> = {};
   for (const p of perfis ?? []) nomes[p.id] = p.email;
-  for (const r of revs ?? []) if (r.nome_loja) nomes[r.user_id] = r.nome_loja;
-  return NextResponse.json({ encomendas: data ?? [], nomes });
+  const contactos: Record<string, unknown> = {};
+  for (const r of revs ?? []) {
+    if (r.nome_loja) nomes[r.user_id] = r.nome_loja;
+    contactos[r.user_id] = { ...(r.contacto ?? {}), _fat: faturacaoResolvida(r) };
+  }
+  return NextResponse.json({ encomendas: data ?? [], nomes, contactos });
 }
 
 async function carregar(admin: ReturnType<typeof adminDb>, id: string) {
@@ -175,4 +179,13 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });
+}
+
+/** Morada de faturação efetiva do parceiro (resolve "igual à de entrega / do contacto"). */
+function faturacaoResolvida(r: any) {
+  const f = r.faturacao ?? { usar: 'envio' };
+  const base = f.usar === 'outra' ? f
+    : f.usar === 'contacto' ? { nome: r.contacto?.nome, morada: r.contacto?.morada, codigo_postal: r.contacto?.codigo_postal, cidade: r.contacto?.cidade }
+    : { nome: r.morada?.nome, morada: r.morada?.morada, codigo_postal: r.morada?.codigo_postal, cidade: r.morada?.cidade };
+  return { usar: f.usar ?? 'envio', nome: r.nome_loja || base.nome || '', morada: base.morada ?? '', codigo_postal: base.codigo_postal ?? '', cidade: base.cidade ?? '', nif: r.nif ?? '' };
 }

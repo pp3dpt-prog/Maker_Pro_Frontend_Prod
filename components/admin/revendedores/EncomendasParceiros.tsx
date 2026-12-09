@@ -34,6 +34,7 @@ const badge = (estado: string) => {
 export default function EncomendasParceiros() {
   const [lista, setLista] = useState<Enc[]>([]);
   const [nomes, setNomes] = useState<Record<string, string>>({});
+  const [contactos, setContactos] = useState<Record<string, Contacto>>({});
   const [filtro, setFiltro] = useState('');
   const [aberta, setAberta] = useState<string | null>(null);
   const [erro, setErro] = useState('');
@@ -42,7 +43,7 @@ export default function EncomendasParceiros() {
   const carregar = useCallback(async () => {
     try {
       const j = await api('GET', undefined, filtro ? `?estado=${filtro}` : '');
-      setLista(j.encomendas); setNomes(j.nomes); setErro('');
+      setLista(j.encomendas); setNomes(j.nomes); setContactos(j.contactos ?? {}); setErro('');
     } catch (e: any) { setErro(e.message); }
     setACarregar(false);
   }, [filtro]);
@@ -85,7 +86,7 @@ export default function EncomendasParceiros() {
                 </span>
                 <span style={{ color: '#8a96aa' }}>{aberta === e.id ? '▴' : '▾'}</span>
               </div>
-              {aberta === e.id && <Detalhe enc={e} onAtualizado={carregar} />}
+              {aberta === e.id && <Detalhe enc={e} contacto={contactos[e.revendedor_id]} onAtualizado={carregar} />}
             </div>
           ))}
         </div>
@@ -94,7 +95,10 @@ export default function EncomendasParceiros() {
   );
 }
 
-function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) {
+type Contacto = { nome?: string; telefone?: string; email?: string; morada?: string; codigo_postal?: string; cidade?: string;
+  _fat?: { usar: string; nome: string; morada: string; codigo_postal: string; cidade: string; nif: string } };
+
+function Detalhe({ enc, contacto, onAtualizado }: { enc: Enc; contacto?: Contacto; onAtualizado: () => void }) {
   const [estado, setEstado] = useState(ESTADOS_ADMIN.includes(enc.estado as any) ? enc.estado : '');
   const [motivo, setMotivo] = useState(enc.estado_motivo ?? '');
   const [envioPrev, setEnvioPrev] = useState(enc.envio_previsto ?? '');
@@ -160,6 +164,11 @@ function Detalhe({ enc, onAtualizado }: { enc: Enc; onAtualizado: () => void }) 
           {!!enc.lembretes?.length && ` · lembretes enviados: ${enc.lembretes.join(', ')}`}
           {enc.data_envio && ` · enviada a ${data(enc.data_envio)}`}{enc.data_vencimento && ` · vence a ${data(enc.data_vencimento)}`}<br />
           Envio: {m.nome}, {m.morada}, {m.codigo_postal} {m.cidade}{m.telefone ? ` · ${m.telefone}` : ''}{enc.nif ? ` · NIF ${enc.nif}` : ''}
+          {contacto?.nome && (<><br />Contacto: <strong>{contacto.nome}</strong>
+            {contacto.telefone && <> · <a href={`tel:${contacto.telefone.replace(/\s/g, '')}`} style={{ color: '#60a5fa' }}>{contacto.telefone}</a></>}
+            {contacto.email && <> · <a href={`mailto:${contacto.email}`} style={{ color: '#60a5fa' }}>{contacto.email}</a></>}
+            {contacto.morada && ` · ${[contacto.morada, [contacto.codigo_postal, contacto.cidade].filter(Boolean).join(' ')].filter(Boolean).join(', ')}`}</>)}
+          {contacto?._fat?.morada && (<><br />Faturação{contacto._fat.usar === 'envio' ? ' (= entrega)' : contacto._fat.usar === 'contacto' ? ' (= contacto)' : ''}: {[contacto._fat.nome, contacto._fat.morada, [contacto._fat.codigo_postal, contacto._fat.cidade].filter(Boolean).join(' ')].filter(Boolean).join(', ')}{contacto._fat.nif ? ` · NIF ${contacto._fat.nif}` : ''}</>)}
         </p>
         {enc.notas && <p style={{ fontSize: 13, color: '#fbbf24', whiteSpace: 'pre-wrap' }}>📝 {enc.notas}</p>}
 
