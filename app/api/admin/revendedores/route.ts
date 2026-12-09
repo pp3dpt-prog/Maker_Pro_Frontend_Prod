@@ -1,7 +1,7 @@
 // Admin: Parceiros/Revendedores — lista (contas com tipo 'revendedor' + condições) e
 // guarda as condições de cada um (desconto %, prazos de pagamento, morada, NIF…) e os portes.
 //   GET  → { revendedores, portes }
-//   PUT  { user_id, nome_loja, desconto_percent, pagamentos, morada, nif, notas, ativo } → upsert
+//   PUT  { user_id, nome_loja, desconto_percent, pagamentos, morada{usar}, contacto, faturacao{usar}, nif, notas, ativo } → upsert
 //   POST { acao: 'portes', parceiros_portes_cents, parceiros_portes_gratis_acima_cents }
 import { NextResponse } from 'next/server';
 import { assertAdmin } from '@/lib/assertAdmin';
@@ -36,13 +36,28 @@ export async function PUT(request: Request) {
   const pagamentos = (Array.isArray(b.pagamentos) ? b.pagamentos : []).filter((p: string) => (PRAZOS as readonly string[]).includes(p));
   if (!pagamentos.length) return NextResponse.json({ error: 'Escolhe pelo menos uma forma de pagamento.' }, { status: 400 });
 
-  const m = b.morada ?? {};
+  const ct = b.contacto ?? {};
+  const fa = b.faturacao ?? {};
+  const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const nomeLoja = t(b.nome_loja);
+  const contacto = { nome: t(ct.nome), telefone: t(ct.telefone), email: t(ct.email), morada: t(ct.morada), codigo_postal: t(ct.codigo_postal), cidade: t(ct.cidade) };
+  // Entrega: "igual à do contacto" guarda uma cópia, para continuar a pré-preencher o pedido do parceiro.
+  const entregaUsa = b.morada?.usar === 'contacto' ? 'contacto' : 'propria';
+  const m = entregaUsa === 'contacto'
+    ? { nome: nomeLoja || contacto.nome, morada: contacto.morada, codigo_postal: contacto.codigo_postal, cidade: contacto.cidade, telefone: contacto.telefone }
+    : (b.morada ?? {});
+  const fatUsa = ['envio', 'contacto', 'outra'].includes(fa.usar) ? fa.usar : 'envio';
+  const faturacao = fatUsa === 'outra'
+    ? { usar: 'outra', nome: t(fa.nome), morada: t(fa.morada), codigo_postal: t(fa.codigo_postal), cidade: t(fa.cidade) }
+    : { usar: fatUsa };
   const { error } = await admin.from('prod_revendedores').upsert({
     user_id: b.user_id,
     nome_loja: b.nome_loja?.trim() || null,
     desconto_percent: Math.round(desconto * 100) / 100,
     pagamentos: PRAZOS.filter(p => pagamentos.includes(p)),
-    morada: { nome: m.nome ?? '', morada: m.morada ?? '', codigo_postal: m.codigo_postal ?? '', cidade: m.cidade ?? '', telefone: m.telefone ?? '' },
+    morada: { usar: entregaUsa, nome: m.nome ?? '', morada: m.morada ?? '', codigo_postal: m.codigo_postal ?? '', cidade: m.cidade ?? '', telefone: m.telefone ?? '' },
+    contacto,
+    faturacao,
     nif: b.nif?.trim() || null,
     notas: b.notas?.trim() || null,
     ativo: b.ativo !== false,

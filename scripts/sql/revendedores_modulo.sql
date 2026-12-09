@@ -44,6 +44,8 @@ create table if not exists public.prod_revendedores (
   -- prazos de pagamento disponíveis: 'pronto', '15', '30', '45', '60'
   pagamentos text[] not null default '{pronto}',
   morada jsonb,      -- { nome, morada, codigo_postal, cidade, telefone }
+  contacto jsonb,    -- pessoa de contacto: { nome, telefone, email, morada, codigo_postal, cidade }
+  faturacao jsonb,   -- { usar: envio|contacto|outra, nome, morada, codigo_postal, cidade }
   nif text,
   notas text,
   ativo boolean not null default true,
