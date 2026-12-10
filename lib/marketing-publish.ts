@@ -1,11 +1,18 @@
 // Lógica partilhada de publicação de um post (usada pela rota publicar-agora
 // e pelo cron de agendados) — para não duplicar o fluxo em dois sítios.
 // Posts com video_url são Reels; os outros são publicações de imagem.
+//
+// Cada post pode sair em vários perfis de marca (coluna `perfis`, ex.: ['pp3d','pptronica']).
+// Os IDs da Meta do perfil principal (PP3D) ficam nas colunas de sempre (meta_post_id,
+// meta_post_id_ig, meta_container_ig) — Analytics e anúncios pagos continuam a usá-las.
+// Os dos outros perfis ficam em `publicacoes_perfis` ({ pptronica: { meta_post_id, … } }).
+// `legendas_perfis` permite um texto diferente por perfil; sem ele usa-se `legenda`.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   publicarFacebook, publicarInstagram, MetaApiError,
   publicarReelFacebook, criarContainerReelInstagram, estadoContainerInstagram, publicarContainerInstagram,
 } from '@/lib/meta';
+import { ehPerfilMarca, nomePerfil, PERFIL_PRINCIPAL, type PerfilMarca, type PublicacaoPerfil } from '@/lib/perfis-marca';
 
 export type ResultadoPublicacao =
   | { ok: true; post: unknown }
@@ -21,88 +28,113 @@ export async function publicarPostMarketing(admin: SupabaseClient, postId: strin
   const imagemPrincipal: string | undefined = post.imagens?.[0];
   if (!videoUrl && !imagemPrincipal) return { ok: false, error: 'Post sem imagem nem vídeo.' };
 
-  const resultado: { meta_post_id?: string; meta_post_id_ig?: string; meta_container_ig?: string } = {};
+  const perfis: PerfilMarca[] = Array.isArray(post.perfis) && post.perfis.length
+    ? (post.perfis as unknown[]).filter(ehPerfilMarca)
+    : [PERFIL_PRINCIPAL];
+  if (perfis.length === 0) return { ok: false, error: 'Post sem perfis válidos.' };
+
   const querFacebook = post.canal === 'facebook' || post.canal === 'ambos';
   const querInstagram = post.canal === 'instagram' || post.canal === 'ambos';
-  let instagramPendente = false;
 
-  // Um canal que já tem ID da Meta já foi publicado (ex.: numa tentativa anterior
-  // em que o outro canal falhou) — não voltamos a publicá-lo, para não duplicar.
-  try {
-    if (querFacebook && !post.meta_post_id) {
-      if (videoUrl) {
-        const r = await publicarReelFacebook(post.legenda, videoUrl);
-        resultado.meta_post_id = r.videoId;
-      } else {
-        const r = await publicarFacebook(post.legenda, imagemPrincipal!);
-        resultado.meta_post_id = r.postId;
-      }
+  // Estado atual de cada perfil (o que já saiu numa tentativa anterior não se repete).
+  const outros: Record<string, PublicacaoPerfil> = { ...(post.publicacoes_perfis ?? {}) };
+  const estado = new Map<PerfilMarca, PublicacaoPerfil>();
+  for (const perfil of perfis) {
+    estado.set(perfil, perfil === PERFIL_PRINCIPAL
+      ? { meta_post_id: post.meta_post_id, meta_post_id_ig: post.meta_post_id_ig, meta_container_ig: post.meta_container_ig }
+      : { ...(outros[perfil] ?? {}) });
+  }
+
+  // Grava na BD o estado de um perfil (colunas próprias na PP3D, JSON nos outros).
+  async function gravarPerfil(perfil: PerfilMarca, extra: Record<string, unknown> = {}) {
+    const e = estado.get(perfil)!;
+    let campos: Record<string, unknown>;
+    if (perfil === PERFIL_PRINCIPAL) {
+      campos = { meta_post_id: e.meta_post_id ?? null, meta_post_id_ig: e.meta_post_id_ig ?? null, meta_container_ig: e.meta_container_ig ?? null };
+    } else {
+      outros[perfil] = { ...e };
+      campos = { publicacoes_perfis: { ...outros } };
     }
+    await admin.from('prod_marketing_posts').update({ ...campos, ...extra }).eq('id', postId);
+  }
 
-    if (querInstagram && !post.meta_post_id_ig) {
-      if (videoUrl) {
-        let containerId: string | null = post.meta_container_ig ?? null;
-        if (!containerId) {
-          containerId = (await criarContainerReelInstagram(post.legenda, videoUrl)).containerId;
-          resultado.meta_container_ig = containerId;
-          // Guardar já: se o pedido acabar a meio, o próximo ciclo reaproveita este container.
-          await admin.from('prod_marketing_posts').update({ meta_container_ig: containerId }).eq('id', postId);
-        }
-        const estado = await estadoContainerInstagram(containerId);
-        if (estado === 'a_processar') {
-          instagramPendente = true;
+  const erros: string[] = [];
+  const pendentes: string[] = [];
+  const publicadosAgora: string[] = [];
+
+  for (const perfil of perfis) {
+    const e = estado.get(perfil)!;
+    const legenda: string = (post.legendas_perfis?.[perfil] as string | undefined)?.trim() || post.legenda;
+    let pendente = false;
+
+    try {
+      if (querFacebook && !e.meta_post_id) {
+        e.meta_post_id = videoUrl
+          ? (await publicarReelFacebook(legenda, videoUrl, perfil)).videoId
+          : (await publicarFacebook(legenda, imagemPrincipal!, perfil)).postId;
+        await gravarPerfil(perfil);
+      }
+
+      if (querInstagram && !e.meta_post_id_ig) {
+        if (videoUrl) {
+          if (!e.meta_container_ig) {
+            e.meta_container_ig = (await criarContainerReelInstagram(legenda, videoUrl, perfil)).containerId;
+            // Guardar já: se o pedido acabar a meio, o próximo ciclo reaproveita este container.
+            await gravarPerfil(perfil);
+          }
+          const st = await estadoContainerInstagram(e.meta_container_ig, undefined, perfil);
+          if (st === 'a_processar') {
+            pendente = true;
+          } else {
+            // 'publicado' só acontece se uma tentativa anterior publicou mas não chegou a gravar o ID.
+            e.meta_post_id_ig = st === 'publicado' ? e.meta_container_ig : (await publicarContainerInstagram(e.meta_container_ig, perfil)).mediaId;
+          }
         } else {
-          // 'publicado' só acontece se uma tentativa anterior publicou mas não chegou a gravar o ID.
-          const r = estado === 'publicado' ? { mediaId: containerId } : await publicarContainerInstagram(containerId);
-          resultado.meta_post_id_ig = r.mediaId;
+          e.meta_post_id_ig = (await publicarInstagram(legenda, imagemPrincipal!, perfil)).mediaId;
         }
-      } else {
-        const r = await publicarInstagram(post.legenda, imagemPrincipal!);
-        resultado.meta_post_id_ig = r.mediaId;
       }
+
+      e.erro = null;
+      if (pendente) pendentes.push(nomePerfil(perfil));
+      else { e.publicado_em = e.publicado_em ?? new Date().toISOString(); publicadosAgora.push(nomePerfil(perfil)); }
+    } catch (err) {
+      const msg = err instanceof MetaApiError ? err.message : 'Erro desconhecido ao publicar.';
+      e.erro = msg;
+      // Um container de Reel com erro não serve para nova tentativa: limpa-se.
+      if (videoUrl && !e.meta_post_id_ig) e.meta_container_ig = null;
+      erros.push(perfis.length > 1 ? `${nomePerfil(perfil)}: ${msg}` : msg);
     }
-  } catch (e) {
-    const msg = e instanceof MetaApiError ? e.message : 'Erro desconhecido ao publicar.';
-    // Guardar o que já saiu, para a próxima tentativa só repetir o canal que falhou.
-    // Um container de Reel com erro não serve para nova tentativa: limpa-se.
-    await admin.from('prod_marketing_posts').update({
-      estado: 'falhou',
-      erro: msg,
-      ...(videoUrl ? { meta_container_ig: null } : {}),
-      ...(resultado.meta_post_id ?{ meta_post_id: resultado.meta_post_id } : {}),
-      ...(resultado.meta_post_id_ig ? { meta_post_id_ig: resultado.meta_post_id_ig } : {}),
-      updated_at: new Date().toISOString(),
-    }).eq('id', postId);
+    await gravarPerfil(perfil);
+  }
+
+  const agora = new Date().toISOString();
+
+  if (erros.length) {
+    // Guarda-se o que já saiu, para a próxima tentativa só repetir o que falhou.
+    const ok = publicadosAgora.length ? ` (já saiu em: ${publicadosAgora.join(', ')})` : '';
+    const msg = erros.join(' · ') + ok;
+    await admin.from('prod_marketing_posts').update({ estado: 'falhou', erro: msg, updated_at: agora }).eq('id', postId);
     return { ok: false, error: msg };
   }
 
-  if (instagramPendente) {
+  if (pendentes.length) {
     // Fica agendado com a hora já passada: o próximo ciclo do cron volta a verificar e publica.
     await admin.from('prod_marketing_posts').update({
       estado: 'agendado',
-      agendado_para: post.agendado_para ?? new Date().toISOString(),
+      agendado_para: post.agendado_para ?? agora,
       erro: null,
-      ...(resultado.meta_post_id ? { meta_post_id: resultado.meta_post_id } : {}),
-      updated_at: new Date().toISOString(),
+      updated_at: agora,
     }).eq('id', postId);
-    const fb = resultado.meta_post_id ? 'Já saiu no Facebook. ' : '';
     return {
       ok: false,
       pendente: true,
-      error: `${fb}O Instagram ainda está a processar o vídeo; o Reel é publicado no próximo ciclo automático (até 30 min).`,
+      error: `O Instagram (${pendentes.join(', ')}) ainda está a processar o vídeo; o Reel é publicado no próximo ciclo automático (até 30 min).`,
     };
   }
 
   const { data: atualizado } = await admin
     .from('prod_marketing_posts')
-    .update({
-      estado: 'publicado',
-      publicado_em: new Date().toISOString(),
-      meta_post_id: resultado.meta_post_id ?? post.meta_post_id ?? null,
-      meta_post_id_ig: resultado.meta_post_id_ig ?? post.meta_post_id_ig ?? null,
-      erro: null,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ estado: 'publicado', publicado_em: post.publicado_em ?? agora, erro: null, updated_at: agora })
     .eq('id', postId)
     .select()
     .single();
