@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { resizeImageToBase64 } from '@/lib/imageResize';
 import ReelsIA from '@/components/admin/campanhas/ReelsIA';
 import Concorrencia from '@/components/admin/marketing/Concorrencia';
+import SeletorPerfis, { BadgesPerfis, TODOS_PERFIS } from '@/components/admin/marketing/SeletorPerfis';
+import type { PerfilMarca } from '@/lib/perfis-marca';
 import {
   Megaphone, Send, Clock, TrendingUp, Rocket, Pause, Play, Package, ImagePlus, Sparkles,
   RefreshCw, ExternalLink, Trophy, Download, Film, Loader2, Pencil, XCircle, Trash2,
@@ -28,6 +30,8 @@ interface PostMarketing {
   video_url?: string | null;
   abordagem?: string | null;
   canal: 'instagram' | 'facebook' | 'ambos';
+  perfis?: string[] | null;
+  publicacoes_perfis?: Record<string, { erro?: string | null; publicado_em?: string | null }> | null;
   estado: 'rascunho' | 'agendado' | 'publicado' | 'falhou';
   agendado_para: string | null;
   publicado_em: string | null;
@@ -143,6 +147,9 @@ function CriarPublicacao() {
   const [aEnviarVideo, setAEnviarVideo] = useState(false);
   const [videoMsg, setVideoMsg] = useState<{ erro: boolean; t: string } | null>(null);
   const [canal, setCanal] = useState<'instagram' | 'facebook' | 'ambos'>('ambos');
+  const [perfis, setPerfis] = useState<PerfilMarca[]>(TODOS_PERFIS);
+  const [textoProprioPPtronica, setTextoProprioPPtronica] = useState(false);
+  const [legendaPPtronica, setLegendaPPtronica] = useState('');
   const [agendarPara, setAgendarPara] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [msg, setMsg] = useState('');
@@ -262,6 +269,8 @@ function CriarPublicacao() {
         legenda,
         imagens: [imagemUrl],
         canal,
+        perfis,
+        legendas_perfis: textoProprioPPtronica && perfis.includes('pptronica') && legendaPPtronica.trim() ? { pptronica: legendaPPtronica } : {},
         agendado_para: !publicarJa && agendarPara ? new Date(agendarPara).toISOString() : null,
         ...(reel ? { video_url: videoUrl } : {}),
       });
@@ -275,6 +284,7 @@ function CriarPublicacao() {
       setMsg(textoOk);
       setLegenda(''); setImagemUrl(''); setProdutoId(''); setAgendarPara('');
       setVideoUrl(''); setInfoVideo(null); setVideoMsg(null);
+      setLegendaPPtronica(''); setTextoProprioPPtronica(false);
       setTimeout(() => setStatus('idle'), 3000);
     } catch (e: any) {
       setStatus('error'); setMsg(e.message);
@@ -322,6 +332,23 @@ function CriarPublicacao() {
       <div style={{ marginBottom: 18 }}>
         <label style={s.label}>Legenda</label>
         <textarea value={legenda} onChange={e => setLegenda(e.target.value)} rows={4} style={{ ...s.input, resize: 'vertical' }} />
+      </div>
+
+      <div style={{ marginBottom: 18 }}>
+        <SeletorPerfis valor={perfis} onChange={setPerfis} />
+        {perfis.includes('pptronica') && (
+          <div style={{ marginTop: 10 }}>
+            <label style={{ fontSize: 12, color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={textoProprioPPtronica} onChange={e => { setTextoProprioPPtronica(e.target.checked); if (e.target.checked && !legendaPPtronica) setLegendaPPtronica(legenda); }} />
+              Texto diferente na PPtronica
+            </label>
+            {textoProprioPPtronica && (
+              <textarea value={legendaPPtronica} onChange={e => setLegendaPPtronica(e.target.value)} rows={4}
+                placeholder="Ex.: o mesmo texto com uma linha a dizer que a PPtronica e a PP3D agora estão juntas"
+                style={{ ...s.input, resize: 'vertical', marginTop: 8 }} />
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 18 }}>
@@ -423,6 +450,7 @@ function SerieIA() {
   const [publicoS, setPublicoS] = useState<'clientes' | 'makers'>('clientes');
   const [n, setN] = useState(4);
   const [canal, setCanal] = useState<'instagram' | 'facebook' | 'ambos'>('ambos');
+  const [perfis, setPerfis] = useState<PerfilMarca[]>(TODOS_PERFIS);
   const [itens, setItens] = useState<ItemSerie[]>([]);
   const [fase, setFase] = useState<'idle' | 'textos' | 'imagens' | 'guardar'>('idle');
   const [msg, setMsg] = useState('');
@@ -490,7 +518,7 @@ function SerieIA() {
     try {
       for (const it of sel) {
         await chamar('/api/admin/marketing/criar-post', {
-          produto_id: produtoId || null, legenda: it.legenda, imagens: [it.imagem], canal,
+          produto_id: produtoId || null, legenda: it.legenda, imagens: [it.imagem], canal, perfis,
           agendado_para: new Date(it.quando).toISOString(),
         });
         feitos++;
@@ -523,6 +551,7 @@ function SerieIA() {
           </select>
         </div>
       </div>
+      <div style={{ marginBottom: 12 }}><SeletorPerfis valor={perfis} onChange={setPerfis} /></div>
       <select value={publicoS} onChange={e => setPublicoS(e.target.value as 'clientes' | 'makers')} style={{ ...s.input, marginBottom: 12 }}>
         <option value="clientes">Para clientes (produto impresso)</option>
         <option value="makers">Para makers (gerador de STL, imprimem em casa)</option>
@@ -665,6 +694,7 @@ function Fila() {
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
                 <span style={s.badge(ESTADO_COR[post.estado])}>{post.estado}</span>
                 <span style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase' }}>{post.canal}</span>
+                <BadgesPerfis perfis={post.perfis} publicacoes={post.publicacoes_perfis} />
                 {post.video_url && <span style={s.badge('#a855f7')}>Reel{post.abordagem ? ` · ${post.abordagem}` : ''}</span>}
               </div>
               <p style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 6 }}>{post.legenda.slice(0, 140)}{post.legenda.length > 140 ? '…' : ''}</p>
@@ -684,7 +714,7 @@ function Fila() {
                   <button style={{ ...s.btnGhost, color: '#f87171' }} onClick={() => apagarPost(post.id)}><Trash2 size={13} /> Apagar</button>
                 </>
               )}
-              {post.estado === 'publicado' && !post.video_url && (
+              {post.estado === 'publicado' && !post.video_url && (!post.perfis?.length || post.perfis.includes('pp3d')) && (
                 <button style={s.btnGhost} onClick={() => setAImpulsionar(aImpulsionar === post.id ? null : post.id)}>
                   <TrendingUp size={13} /> Impulsionar
                 </button>

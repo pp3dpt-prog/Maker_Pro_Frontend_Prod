@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resizeImageToBase64 } from '@/lib/imageResize';
 import { Clapperboard, Clock, Sparkles, RefreshCw, Loader2 } from 'lucide-react';
+import SeletorPerfis, { TODOS_PERFIS } from '@/components/admin/marketing/SeletorPerfis';
+import type { PerfilMarca } from '@/lib/perfis-marca';
 
 interface ProdutoRef {
   id: string; nome: string; descricao: string | null;
@@ -55,6 +57,7 @@ export default function ReelsIA() {
   const [imagem, setImagem] = useState('');
   const [legenda, setLegenda] = useState('');
   const [canal, setCanal] = useState<'instagram' | 'facebook' | 'ambos'>('ambos');
+  const [perfis, setPerfis] = useState<PerfilMarca[]>(TODOS_PERFIS);
   const [abordagens, setAbordagens] = useState<Abordagem[]>([]);
   const [fase, setFase] = useState<'idle' | 'legenda' | 'abordagens' | 'videos' | 'guardar' | 'upload'>('idle');
   const [msg, setMsg] = useState('');
@@ -162,6 +165,7 @@ export default function ReelsIA() {
           video_url: a.video,
           abordagem: a.titulo,
           canal,
+          perfis,
           agendado_para: new Date(a.quando).toISOString(),
         });
         feitos++;
@@ -201,6 +205,7 @@ export default function ReelsIA() {
         </div>
       </div>
       {!produtoId && <input value={nomeLivre} onChange={e => setNomeLivre(e.target.value)} style={{ ...s.input, marginBottom: 12 }} placeholder="Nome do produto" />}
+      <div style={{ marginBottom: 12 }}><SeletorPerfis valor={perfis} onChange={setPerfis} /></div>
       <select value={publico} onChange={e => setPublico(e.target.value as 'clientes' | 'makers')} style={{ ...s.input, marginBottom: 16 }}>
         <option value="clientes">Para clientes (produto impresso)</option>
         <option value="makers">Para makers (gerador de STL, imprimem em casa)</option>

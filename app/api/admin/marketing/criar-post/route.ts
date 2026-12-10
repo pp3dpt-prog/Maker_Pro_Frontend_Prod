@@ -3,6 +3,7 @@
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
+import { ehPerfilMarca, PERFIL_PRINCIPAL } from '@/lib/perfis-marca';
 
 async function assertAdmin() {
   const supabase = await createClient();
@@ -23,7 +24,18 @@ export async function POST(request: Request) {
   const guard = await assertAdmin();
   if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
 
-  const { produto_id, legenda, imagens, canal, agendado_para, video_url, abordagem } = await request.json();
+  const { produto_id, legenda, imagens, canal, agendado_para, video_url, abordagem, perfis, legendas_perfis } = await request.json();
+
+  // Perfis de marca onde publicar (PP3D, PPtronica…). Sem nada, fica só na PP3D, como antes.
+  const perfisOk: string[] = Array.isArray(perfis) ? [...new Set(perfis.filter(ehPerfilMarca))] : [PERFIL_PRINCIPAL];
+  if (perfisOk.length === 0) return NextResponse.json({ error: 'Escolhe pelo menos um perfil.' }, { status: 400 });
+  const legendasOk: Record<string, string> = {};
+  if (legendas_perfis && typeof legendas_perfis === 'object') {
+    for (const [k, v] of Object.entries(legendas_perfis)) {
+      if (ehPerfilMarca(k) && perfisOk.includes(k) && typeof v === 'string' && v.trim()) legendasOk[k] = v.trim();
+    }
+  }
+  const soPrincipal = perfisOk.length === 1 && perfisOk[0] === PERFIL_PRINCIPAL && Object.keys(legendasOk).length === 0;
 
   // Num Reel (video_url), imagens[0] é a imagem de partida — serve de miniatura no admin.
   if (!legenda || !Array.isArray(imagens) || imagens.length === 0 || !canal) {
@@ -50,6 +62,8 @@ export async function POST(request: Request) {
       // Só se envia quando é Reel, para os posts de imagem continuarem a gravar mesmo antes
       // de correr scripts/sql/marketing_reels.sql.
       ...(video_url ? { video_url, abordagem: abordagem ?? null } : {}),
+      // Só se envia com mais perfis, para continuar a gravar antes de correr scripts/sql/marketing_perfis.sql.
+      ...(soPrincipal ? {} : { perfis: perfisOk, legendas_perfis: legendasOk }),
     }])
     .select()
     .single();
