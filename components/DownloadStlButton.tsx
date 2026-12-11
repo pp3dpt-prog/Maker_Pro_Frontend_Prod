@@ -1,6 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+// Marca "Made by PP3D" nas costas (só o admin, nos designs com marca_pp3d.ativo — ver
+// /admin/produtos). Vai como params.marca_pp3d / cor_marca; o backend (lib/marca.js) embute-a
+// na face de baixo, numa parte própria do 3MF.
+const CORES_MARCA: [string, string][] = [
+  ['#111111', 'Preto'], ['#F5F5F5', 'Branco'], ['#9CA3AF', 'Cinzento'], ['#E0A526', 'Dourado'],
+  ['#DC2626', 'Vermelho'], ['#159AE3', 'Azul PP3D'], ['#16A34A', 'Verde'], ['#F472B6', 'Rosa'],
+];
 
 type Props = {
   designId: string;
@@ -14,6 +22,18 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [marcaDisp, setMarcaDisp] = useState(false);
+  const [comMarca, setComMarca] = useState(false);
+  const [corMarca, setCorMarca] = useState('#111111');
+
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/marca-pp3d?design_id=${encodeURIComponent(designId)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (vivo) setMarcaDisp(!!j?.disponivel); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [designId]);
 
   async function handleDownload() {
     setError(null);
@@ -27,7 +47,7 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
       const res = await fetch('/api/download-stl', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access_token}` },
-        body: JSON.stringify({ design_id: designId, params }),
+        body: JSON.stringify({ design_id: designId, params: marcaDisp && comMarca ? { ...params, marca_pp3d: 1, cor_marca: corMarca } : params }),
       });
 
       if (res.status === 402) {
@@ -70,6 +90,25 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {marcaDisp && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', borderRadius: 8, border: '1px dashed #059669', background: 'rgba(5,150,105,0.08)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#a7f3d0', fontWeight: 600, cursor: 'pointer' }}>
+            <input type="checkbox" checked={comMarca} onChange={e => { setComMarca(e.target.checked); setDone(false); }} />
+            Marca &quot;Made by PP3D&quot; nas costas <span style={{ fontWeight: 400, color: '#6ee7b7' }}>(só admin)</span>
+          </label>
+          {comMarca && (
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 11, color: '#94a3b8', marginRight: 4 }}>Cor:</span>
+              {CORES_MARCA.map(([hex, nome]) => (
+                <button key={hex} type="button" title={nome} onClick={() => { setCorMarca(hex); setDone(false); }} style={{
+                  width: 18, height: 18, borderRadius: 5, background: hex, cursor: 'pointer', padding: 0,
+                  border: corMarca === hex ? '2px solid #34d399' : '1px solid #334155',
+                }} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <button
         onClick={handleDownload}
         disabled={loading || done}

@@ -13,6 +13,7 @@ type Design = {
   estado: string;
   capa_familia: boolean;
   mostrar_empresas: boolean;
+  marca_pp3d: { ativo?: boolean; ficheiros?: string } | null;
 };
 
 async function uploadFoto(designId: string, file: File): Promise<string> {
@@ -31,6 +32,26 @@ function DesignCard({ d, onChanged, erro }: { d: Design; onChanged: () => void; 
   const [uploading, setUploading] = useState(false);
   const [settingCapa, setSettingCapa] = useState(false);
   const [settingEmpresas, setSettingEmpresas] = useState(false);
+  const [settingMarca, setSettingMarca] = useState(false);
+  const [ficheirosMarca, setFicheirosMarca] = useState(d.marca_pp3d?.ficheiros ?? '');
+  const marcaAtiva = !!d.marca_pp3d?.ativo;
+
+  async function guardarMarca(ativo: boolean, ficheiros: string) {
+    setSettingMarca(true);
+    try {
+      const resp = await fetch('/api/admin/designs/marca', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ design_id: d.id, ativo, ficheiros }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json?.error ?? 'Erro ao atualizar.');
+      onChanged();
+    } catch (e: any) {
+      erro(e.message ?? 'Erro ao atualizar.');
+    } finally {
+      setSettingMarca(false);
+    }
+  }
 
   async function toggleEmpresas() {
     setSettingEmpresas(true);
@@ -131,6 +152,29 @@ function DesignCard({ d, onChanged, erro }: { d: Design; onChanged: () => void; 
       >
         {settingEmpresas ? 'A atualizar…' : d.mostrar_empresas ? '✓ Em /empresas' : '+ Mostrar em /empresas'}
       </button>
+      <button
+        type="button"
+        onClick={() => guardarMarca(!marcaAtiva, ficheirosMarca)}
+        disabled={settingMarca}
+        title='Quando ativo, no download aparece-te a opção de pôr a marca "Made by PP3D" nas costas da peça (só para ti).'
+        style={{
+          ...s.btnGhost, padding: '6px 10px', fontSize: 11, cursor: 'pointer',
+          color: marcaAtiva ? '#34d399' : s.btnGhost.color,
+          border: marcaAtiva ? '1px solid #059669' : s.btnGhost.border,
+        }}
+      >
+        {settingMarca ? 'A atualizar…' : marcaAtiva ? '✓ Marca PP3D' : '+ Marca PP3D'}
+      </button>
+      {marcaAtiva && (
+        <input
+          value={ficheirosMarca}
+          onChange={e => setFicheirosMarca(e.target.value)}
+          onBlur={() => { if (ficheirosMarca !== (d.marca_pp3d?.ficheiros ?? '')) guardarMarca(true, ficheirosMarca); }}
+          placeholder="Em que ficheiros (vazio = todos)"
+          title='Nomes dos ficheiros que levam a marca, separados por vírgulas; * serve para qualquer coisa. Ex.: "tampa*, corpo*". Vazio = todos.'
+          style={{ padding: '5px 8px', fontSize: 11, borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e2e8f0' }}
+        />
+      )}
     </div>
   );
 }
