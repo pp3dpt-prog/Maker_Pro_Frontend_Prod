@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 // /admin/produtos). Vai como params.marca_pp3d / cor_marca; o backend (lib/marca.js) embute-a
 // na face de baixo, numa parte própria do 3MF.
 const CORES_MARCA: [string, string][] = [
-  ['#111111', 'Preto'], ['#F5F5F5', 'Branco'], ['#9CA3AF', 'Cinzento'], ['#E0A526', 'Dourado'],
-  ['#DC2626', 'Vermelho'], ['#159AE3', 'Azul PP3D'], ['#16A34A', 'Verde'], ['#F472B6', 'Rosa'],
+  ['#159AE3', 'Azul PP3D'], ['#111111', 'Preto'], ['#F5F5F5', 'Branco'], ['#9CA3AF', 'Cinzento'],
+  ['#E0A526', 'Dourado'], ['#DC2626', 'Vermelho'], ['#16A34A', 'Verde'], ['#F472B6', 'Rosa'],
 ];
 
 type Props = {
@@ -24,7 +24,7 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
   const [error, setError] = useState<string | null>(null);
   const [marcaDisp, setMarcaDisp] = useState(false);
   const [comMarca, setComMarca] = useState(false);
-  const [corMarca, setCorMarca] = useState('#111111');
+  const [corMarca, setCorMarca] = useState('#159AE3');
 
   useEffect(() => {
     let vivo = true;
