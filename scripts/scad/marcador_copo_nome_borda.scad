@@ -14,6 +14,8 @@
 //   fonte, tamanho_nome (mm), largura (zona do nome, mm)
 //   simbolo            "Nenhum" | "Coração" | "Estrela" | … (tabela SIMBOLOS)
 //   tamanho_simbolo    % da altura das maiúsculas (50–120)
+//   enterrar_simbolo   mm que o símbolo entra a mais na barra (0–1.6; a parte de baixo é cortada)
+//   rodar_simbolo      graus (−30 a 30), à volta do ponto de apoio na barra
 //   espessura          espessura da peça (mm)
 //   espessura_vidro    espessura do vidro na borda do copo (mm)
 //   modo               "corpo" (barra e gancho) | "nome" | "simbolo" | "uma_peca" | "tudo"
@@ -28,6 +30,8 @@ function _vidro() = is_undef(espessura_vidro) ? 2.5 : max(1, min(6, espessura_vi
 function _modo()  = is_undef(modo) ? "tudo" : modo;
 function _simb()  = is_undef(simbolo) ? "Nenhum" : simbolo;
 function _fsim()  = is_undef(tamanho_simbolo) ? 0.7 : max(0.5, min(1.2, tamanho_simbolo / 100));
+function _entS()  = is_undef(enterrar_simbolo) ? 0 : max(0, min(1.6, enterrar_simbolo));
+function _rotS()  = is_undef(rodar_simbolo) ? 0 : max(-30, min(30, rodar_simbolo));
 
 function _nome(i) =
     i == 0 ? (is_undef(nome_1)  ? "" : nome_1)  : i == 1 ? (is_undef(nome_2)  ? "" : nome_2)  :
@@ -106,12 +110,15 @@ SIMBOLOS = [
 function _sdat() = let(m = [for (a = SIMBOLOS) if (a[0] == _simb()) a]) len(m) ? m[0] : undef;
 function _temS()  = !is_undef(_sdat());
 AFUNDA = 0.6;        // quanto os símbolos sem base plana (ponta ou curva em baixo) entram a mais na barra
-function _yS()    = W/2 - SOBRE - (_sdat()[1] ? 0 : AFUNDA);   // base do símbolo
+// base do símbolo (no máximo até 0.4 mm do fundo da barra)
+function _yS()    = max(-W/2 + 0.4, W/2 - SOBRE - (_sdat()[1] ? 0 : AFUNDA) - _entS());
 function _hS()    = (W/2 - SOBRE + (_fm()[1] - 0.01 - _fm()[3]) * _tam() * _fsim()) - _yS();  // altura total
 function _wS()    = _sdat()[2] * _hS();
+// rodado: cada lado pode ir até meia largura·cos + altura·|sen| do ponto de apoio
+function _meiaS() = _wS()/2 * cos(_rotS()) + _hS() * abs(sin(_rotS()));
 FOLGA_DOBRA = 0.8;   // do símbolo ao início do "U"
 // a zona do nome acaba 4 mm antes da dobra; com símbolo, antes do símbolo (1.5 mm de folga)
-function _R()     = _temS() ? max(0, FOLGA_DOBRA + _wS() + 1.5 - 4) : 0;
+function _R()     = _temS() ? max(0, FOLGA_DOBRA + 2*_meiaS() + 1.5 - 4) : 0;
 
 function _xi()    = -4 - _larg() - _R() - 2;          // início da barra
 
@@ -154,7 +161,7 @@ module simb2d() {
     d = _sdat(); an = d[3];
     if (_temS()) intersection() {
         translate([_xi(), -W/2]) square([-_xi(), 100]);
-        translate([-FOLGA_DOBRA - _wS()/2, _yS()]) scale(_hS()) difference() {
+        translate([-FOLGA_DOBRA - _meiaS(), _yS()]) rotate(_rotS()) scale(_hS()) difference() {
             polygon(an[0]);
             for (k = [for (j = [0:len(an)-1]) if (j > 0) j]) polygon(an[k]);
         }

@@ -341,9 +341,11 @@ function borda(p: Record<string, any>, font: Font | null): PecasMarcador {
   // símbolo pequenino (coração, estrela, …) por fora, encostado à dobra — igual em todos
   const sim = SIMBOLOS_MARCADOR[String(p.simbolo ?? 'Nenhum')];
   const fsim = lim(num(p.tamanho_simbolo, 70), 50, 120) / 100, FOLGA_DOBRA = 0.8, AFUNDA = 0.6;
-  const yS = W / 2 - SOBRE - (sim && !sim.plano ? AFUNDA : 0);
+  const entS = lim(num(p.enterrar_simbolo, 0), 0, 1.6), rotS = lim(num(p.rodar_simbolo, 0), -30, 30);
+  const yS = Math.max(-W / 2 + 0.4, W / 2 - SOBRE - (sim && !sim.plano ? AFUNDA : 0) - entS);
   const hS = W / 2 - SOBRE + (met[0] - 0.01 - met[2]) * tam * fsim - yS, wS = sim ? sim.w * hS : 0;
-  const R = sim ? Math.max(0, FOLGA_DOBRA + wS + 1.5 - 4) : 0;
+  const meiaS = (wS / 2) * Math.cos(rotS * RAD) + hS * Math.abs(Math.sin(rotS * RAD));   // rodado
+  const R = sim ? Math.max(0, FOLGA_DOBRA + 2 * meiaS + 1.5 - 4) : 0;
   const gP = Math.max(0.6, vidro - 0.6), rc = (vidro + 1.2 + W) / 2, xi = -4 - larg - R - 2;
   const a: V2 = [0, -2 * rc], b: V2 = [-PERNA, -(gP + W)];
   const gancho = uniao([
@@ -356,7 +358,8 @@ function borda(p: Record<string, any>, font: Font | null): PecasMarcador {
   const out: PecasMarcador = { corpo: [], nome: [] };
   let simb: Path[] = [];
   if (sim) {
-    const [fora, ...buracos] = sim.aneis.map((a) => poligono(a.map(([x, y]) => [-FOLGA_DOBRA - wS / 2 + x * hS, yS + y * hS] as V2)));
+    const c = Math.cos(rotS * RAD), sn = Math.sin(rotS * RAD), x0 = -FOLGA_DOBRA - meiaS;
+    const [fora, ...buracos] = sim.aneis.map((a) => poligono(a.map(([x, y]) => [x0 + (x * c - y * sn) * hS, yS + (x * sn + y * c) * hS] as V2)));
     simb = diferenca(intersecao(diferenca([fora], buracos), [ret(xi, -W / 2, -xi, 100)]), gancho);
     out.simbolo = [];
   }
