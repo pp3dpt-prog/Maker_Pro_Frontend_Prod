@@ -61,6 +61,7 @@ type Props = {
 const PADRAO = {
   modo: 'sem_ams', num_cores: 3, remover_fundo: 1, tolerancia: 40, buracos_fundo: 1,
   largura: 200, contorno: 12, espessura_base: 1.6, relevo: 1.2, acabamento: 'relevo',
+  luz_ams: 'tudo', espessura_opaca: 3,
   metodo: 'pecas', cor_base: 0, ordem: 'escuras_cima', furo_pos: 'nenhum', detalhe_min: 0.4, preencher_buracos: 1,
   encaixe: 0.6, folga: 0.2,
   parede_caixa_mm: 2.4, profundidade_mm: 25, mesa_x_mm: 256, mesa_y_mm: 256,
@@ -76,7 +77,8 @@ const PALETA_SIM: [string, string][] = [
 ];
 const COR_CAIXA = '#2B2C31';
 
-type CoresSim = { caixa: string; frente: string | null; letras: Record<string, string> };
+type CoresSim = { caixa: string; frente: string | null; opaca: string; letras: Record<string, string> };
+const COR_OPACA = '#111111';
 
 /** Cor de brilho com a luz acesa: a cor do filamento clareada (o plástico fino deixa passar a luz). */
 function brilho(hex: string, quanto = 0.55) {
@@ -111,6 +113,13 @@ function LinhaCor({ label, original, valor, onChange, onRepor }: {
 
 const FORMAS: [string, string][] = [
   ['imagem', '🖼️ À volta da imagem'], ['redonda', '⚪ Redonda'], ['quadrada', '⬛ Quadrada'], ['hexagonal', '⬡ Hexagonal'],
+];
+
+// Com AMS: por onde passa a luz (lib/caixaLuzLogo.js: LUZ_AMS)
+const LUZES: [string, string, string][] = [
+  ['tudo', '💡 Tudo', 'A frente inteira é fina e translúcida (deixa passar a luz) e as cores ficam em relevo por cima.'],
+  ['letras', '🔤 Só as letras', 'Só as letras/cores deixam passar a luz (peças finas); o fundo e a moldura são uma parte opaca, mais grossa, em filamento escuro.'],
+  ['contorno', '⬛ Moldura opaca', 'Igual a "Tudo", mas a moldura à volta do desenho é opaca: corta a luz no contorno e a luz só passa por dentro do desenho.'],
 ];
 
 const MONTAGENS: [string, string][] = [
@@ -150,7 +159,7 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
   const [luzAcesa, setLuzAcesa] = useState(true);
   const [separar, setSeparar] = useState(false);
   // cores simuladas (só na pré-visualização; não mudam os ficheiros)
-  const [coresSim, setCoresSim] = useState<CoresSim>({ caixa: COR_CAIXA, frente: null, letras: {} });
+  const [coresSim, setCoresSim] = useState<CoresSim>({ caixa: COR_CAIXA, frente: null, opaca: COR_OPACA, letras: {} });
   // mudar o tamanho/forma/mesa repõe a sugestão de cortes (os ajustes manuais deixam de servir)
   const set = (k: string, v: any) => setP(prev => ({ ...prev, [k]: v, ...(PARAMS_REPOEM_CORTES.includes(k) ? { cortes_x: undefined, cortes_y: undefined } : {}) }));
 
@@ -237,6 +246,19 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
             <button type="button" style={c.seg(p.modo === 'ams')} onClick={() => set('modo', 'ams')}>Com AMS / multicor</button>
           </div>
           <p style={c.ajuda}>{vetor ? descricaoModo : 'Escolhe se a tua impressora troca de cor sozinha (AMS, MMU…) ou não.'}</p>
+          {p.modo === 'ams' && (
+            <>
+              <div style={c.label}><span>Por onde passa a luz</span></div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {LUZES.map(([k, t]) => <button key={k} type="button" style={c.seg(p.luz_ams === k)} onClick={() => set('luz_ams', k)}>{t}</button>)}
+              </div>
+              <p style={c.ajuda}>{LUZES.find(l => l[0] === p.luz_ams)?.[2]}</p>
+              <Slider label={p.luz_ams === 'letras' ? 'Espessura das letras (passa luz)' : 'Espessura da frente (passa luz)'} valor={p.espessura_base} min={1} max={3} passo={0.1} onChange={v => set('espessura_base', Math.round(v * 10) / 10)} />
+              {p.luz_ams !== 'tudo' && (
+                <Slider label={p.luz_ams === 'letras' ? 'Espessura do fundo opaco (sem luz)' : 'Espessura da moldura opaca (sem luz)'} valor={p.espessura_opaca} min={1} max={8} passo={0.2} onChange={v => set('espessura_opaca', Math.round(v * 10) / 10)} />
+              )}
+            </>
+          )}
           <div style={{ display: 'flex', gap: 8 }}>
             <Slider label="Mesa X" valor={p.mesa_x_mm} min={100} max={500} passo={5} onChange={v => set('mesa_x_mm', v)} />
             <Slider label="Mesa Y" valor={p.mesa_y_mm} min={100} max={500} passo={5} onChange={v => set('mesa_y_mm', v)} />
@@ -275,6 +297,11 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
             <LinhaCor label="Frente / moldura (passa luz)" valor={coresSim.frente ?? '#F5F5F5'}
               onChange={h => setCoresSim(v => ({ ...v, frente: h }))}
               onRepor={coresSim.frente ? () => setCoresSim(v => ({ ...v, frente: null })) : undefined} />
+            {p.modo === 'ams' && p.luz_ams !== 'tudo' && (
+              <LinhaCor label={p.luz_ams === 'letras' ? 'Fundo opaco (sem luz)' : 'Moldura opaca (sem luz)'} valor={coresSim.opaca}
+                onChange={h => setCoresSim(v => ({ ...v, opaca: h }))}
+                onRepor={coresSim.opaca !== COR_OPACA ? () => setCoresSim(v => ({ ...v, opaca: COR_OPACA })) : undefined} />
+            )}
             {vetor.cores.map((cor, i) => {
               const k = cor.hex.toUpperCase();
               return (
@@ -301,8 +328,8 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
             }} />
           <p style={c.ajuda}>A largura e a altura mudam juntas, na mesma proporção da imagem — para esticar só um lado, usa um SVG/imagem já com essa proporção.</p>
           <Slider label="Moldura/contorno" valor={p.contorno} min={8} max={30} passo={1} onChange={v => set('contorno', v)} />
-          <Slider label="Espessura da frente (passa luz)" valor={p.espessura_base} min={1} max={3} passo={0.1} onChange={v => set('espessura_base', Math.round(v * 10) / 10)} />
-          <Slider label="Altura das cores em relevo" valor={p.relevo} min={0.4} max={3} passo={0.2} onChange={v => set('relevo', Math.round(v * 10) / 10)} />
+          {p.modo !== 'ams' && <Slider label="Espessura da frente (passa luz)" valor={p.espessura_base} min={1} max={3} passo={0.1} onChange={v => set('espessura_base', Math.round(v * 10) / 10)} />}
+          {!(p.modo === 'ams' && p.luz_ams === 'letras') && <Slider label="Altura das cores em relevo" valor={p.relevo} min={0.4} max={3} passo={0.2} onChange={v => set('relevo', Math.round(v * 10) / 10)} />}
         </div>
 
         <div style={c.bloco}>
@@ -474,13 +501,13 @@ function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa, cores }: {
   useEffect(() => () => tampaGeo?.dispose(), [tampaGeo]);
 
   const malhas = useMemo(() => {
-    const out: { geo: THREE.BufferGeometry; cor: string; frente: boolean }[] = [];
+    const out: { geo: THREE.BufferGeometry; cor: string; frente: boolean; opaca: boolean }[] = [];
     for (const peca of pecas) {
       for (const f of peca.fatias) {
         const g = malhaDe(fatiasParaTriangulos([f]));
         // a frente: a peça "base" ou, nas pausas, a 1.ª fatia da peça única (as outras são os níveis de cor)
         const frente = peca.nome === 'base' || (peca.nome === 'porta-chaves' && f === peca.fatias[0]);
-        if (g) out.push({ geo: g, cor: f.cor ?? peca.cor, frente });
+        if (g) out.push({ geo: g, cor: f.cor ?? peca.cor, frente, opaca: peca.nome === 'opaca' });
       }
     }
     return out;
@@ -503,11 +530,11 @@ function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa, cores }: {
       <group position={[0, 0, geo.zFrente ?? geo.profundidadeMm]}>
         {malhas.map((m, i) => {
           // cor simulada: a frente tem a sua; as letras trocam pela cor original da imagem
-          const cor = m.frente ? (cores.frente ?? m.cor) : (cores.letras[m.cor.toUpperCase()] ?? m.cor);
+          const cor = m.opaca ? cores.opaca : m.frente ? (cores.frente ?? m.cor) : (cores.letras[m.cor.toUpperCase()] ?? m.cor);
           const acesa = m.frente ? (cores.frente ? brilho(cores.frente) : '#fff3d6') : cor;
           return (
             <mesh key={i} geometry={m.geo}>
-              {luzAcesa
+              {luzAcesa && !m.opaca
                 ? <meshBasicMaterial color={acesa} toneMapped={false} />
                 : <meshStandardMaterial color={cor} roughness={0.55} metalness={0.05} />}
             </mesh>
