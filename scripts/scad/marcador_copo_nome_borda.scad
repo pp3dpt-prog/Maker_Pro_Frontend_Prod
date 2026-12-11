@@ -168,10 +168,12 @@ module simb2d() {
     }
 }
 
-module corpo1()  { linear_extrude(_esp()) gancho2d(); }
-module nome1(i)  { linear_extrude(_esp()) difference() { nome2d(i); gancho2d(); } }
-module simbolo1() { linear_extrude(_esp()) difference() { simb2d(); gancho2d(); } }
-module junto1(i) { linear_extrude(_esp()) union() { gancho2d(); nome2d(i); simb2d(); } }   // uma só peça
+// tudo em 2D e uma só extrusão por modo: a união dos marcadores faz-se em 2D (rápida) em vez de
+// juntar sólidos 3D com o CGAL (muito lento no servidor)
+module corpo2d()    { gancho2d(); }
+module nomeS2d(i)   { difference() { nome2d(i); gancho2d(); } }
+module simboloS2d() { difference() { simb2d(); gancho2d(); } }
+module junto2d(i)   { union() { gancho2d(); nome2d(i); simb2d(); } }   // uma só peça
 
 // ---------- arrumação na mesa (em coluna, como na foto; duas colunas a partir de 7) ----------
 function _porcol() = _q() > 6 ? ceil(_q() / 2) : _q();
@@ -179,11 +181,13 @@ function _passoY() = _tam()*1.55 + 2*_rc() + W + 2;   // 1.55: acentos altos (An
 function _passoX() = _larg() + _R() + 6 + 2*_rc() + W + 8;
 function pos(i) = [floor(i / _porcol()) * _passoX(), -(i % _porcol()) * _passoY()];
 
-if (_modo() == "corpo")
-    for (i=[0:_q()-1]) translate(pos(i)) corpo1();
-if (_modo() == "nome")
-    for (i=[0:_q()-1]) translate(pos(i)) nome1(i);
-if (_modo() == "simbolo")
-    for (i=[0:_q()-1]) translate(pos(i)) simbolo1();
-if (_modo() == "uma_peca" || _modo() == "tudo")
-    for (i=[0:_q()-1]) translate(pos(i)) junto1(i);
+linear_extrude(_esp()) {
+    if (_modo() == "corpo")
+        for (i=[0:_q()-1]) translate(pos(i)) corpo2d();
+    if (_modo() == "nome")
+        for (i=[0:_q()-1]) translate(pos(i)) nomeS2d(i);
+    if (_modo() == "simbolo")
+        for (i=[0:_q()-1]) translate(pos(i)) simboloS2d();
+    if (_modo() == "uma_peca" || _modo() == "tudo")
+        for (i=[0:_q()-1]) translate(pos(i)) junto2d(i);
+}
