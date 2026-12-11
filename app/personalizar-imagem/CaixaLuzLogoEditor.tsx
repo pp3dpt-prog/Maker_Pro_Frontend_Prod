@@ -68,6 +68,47 @@ const PADRAO = {
   tipo_corte: 'letras',
 };
 
+// Simulação de cores (só na pré-visualização): cores de filamento mais comuns
+const PALETA_SIM: [string, string][] = [
+  ['#111111', 'Preto'], ['#2B2C31', 'Cinzento escuro'], ['#9CA3AF', 'Cinzento'], ['#F5F5F5', 'Branco'],
+  ['#DC2626', 'Vermelho'], ['#F97316', 'Laranja'], ['#FACC15', 'Amarelo'], ['#16A34A', 'Verde'],
+  ['#38BDF8', 'Azul claro'], ['#1E3A8A', 'Azul'], ['#7C3AED', 'Roxo'], ['#F472B6', 'Rosa'], ['#E0A526', 'Dourado'],
+];
+const COR_CAIXA = '#2B2C31';
+
+type CoresSim = { caixa: string; frente: string | null; letras: Record<string, string> };
+
+/** Cor de brilho com a luz acesa: a cor do filamento clareada (o plástico fino deixa passar a luz). */
+function brilho(hex: string, quanto = 0.55) {
+  const c = new THREE.Color(hex);
+  return '#' + c.lerp(new THREE.Color('#fff3d6'), quanto).getHexString();
+}
+
+function LinhaCor({ label, original, valor, onChange, onRepor }: {
+  label: string; original?: string; valor: string; onChange: (hex: string) => void; onRepor?: () => void;
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#cbd5e1' }}>
+        {original && <span title="Cor original da imagem" style={{ width: 14, height: 14, borderRadius: 4, background: original, border: '1px solid #334155' }} />}
+        <span style={{ flex: 1 }}>{label}</span>
+        <input type="color" value={valor} onChange={e => onChange(e.target.value.toUpperCase())} title="Outra cor"
+          style={{ width: 30, height: 22, padding: 0, border: '1px solid #334155', borderRadius: 4, background: 'transparent', cursor: 'pointer' }} />
+        {onRepor && <button type="button" onClick={onRepor} title="Repor a cor original"
+          style={{ fontSize: 11, color: '#94a3b8', background: 'transparent', border: '1px solid #334155', borderRadius: 6, padding: '2px 6px', cursor: 'pointer' }}>↺</button>}
+      </div>
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+        {PALETA_SIM.map(([hex, nome]) => (
+          <button key={hex} type="button" title={nome} onClick={() => onChange(hex)} style={{
+            width: 20, height: 20, borderRadius: 5, background: hex, cursor: 'pointer', padding: 0,
+            border: valor.toUpperCase() === hex ? '2px solid #3b82f6' : '1px solid #334155',
+          }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const FORMAS: [string, string][] = [
   ['imagem', '🖼️ À volta da imagem'], ['redonda', '⚪ Redonda'], ['quadrada', '⬛ Quadrada'], ['hexagonal', '⬡ Hexagonal'],
 ];
@@ -108,6 +149,8 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
   const [erro, setErro] = useState('');
   const [luzAcesa, setLuzAcesa] = useState(true);
   const [separar, setSeparar] = useState(false);
+  // cores simuladas (só na pré-visualização; não mudam os ficheiros)
+  const [coresSim, setCoresSim] = useState<CoresSim>({ caixa: COR_CAIXA, frente: null, letras: {} });
   // mudar o tamanho/forma/mesa repõe a sugestão de cortes (os ajustes manuais deixam de servir)
   const set = (k: string, v: any) => setP(prev => ({ ...prev, [k]: v, ...(PARAMS_REPOEM_CORTES.includes(k) ? { cortes_x: undefined, cortes_y: undefined } : {}) }));
 
@@ -222,6 +265,27 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
           {!!p.remover_fundo && <Slider label="Sensibilidade do fundo" valor={p.tolerancia} min={10} max={120} passo={5} unidade="" onChange={v => set('tolerancia', v)} />}
         </div>
 
+        {vetor && (
+          <details style={c.bloco} open>
+            <summary style={{ ...c.titulo, cursor: 'pointer' }}>🎨 Simular cores</summary>
+            <p style={c.ajuda}>Experimenta outras cores de filamento para a caixa, a frente e as letras. É só para veres como fica — os ficheiros não mudam (no slicer escolhes o filamento de cada peça).</p>
+            <LinhaCor label="Caixa / contorno (paredes)" valor={coresSim.caixa}
+              onChange={h => setCoresSim(v => ({ ...v, caixa: h }))}
+              onRepor={coresSim.caixa !== COR_CAIXA ? () => setCoresSim(v => ({ ...v, caixa: COR_CAIXA })) : undefined} />
+            <LinhaCor label="Frente / moldura (passa luz)" valor={coresSim.frente ?? '#F5F5F5'}
+              onChange={h => setCoresSim(v => ({ ...v, frente: h }))}
+              onRepor={coresSim.frente ? () => setCoresSim(v => ({ ...v, frente: null })) : undefined} />
+            {vetor.cores.map((cor, i) => {
+              const k = cor.hex.toUpperCase();
+              return (
+                <LinhaCor key={k} label={`Letras / cor ${i + 1}`} original={cor.hex} valor={coresSim.letras[k] ?? k}
+                  onChange={h => setCoresSim(v => ({ ...v, letras: { ...v.letras, [k]: h } }))}
+                  onRepor={coresSim.letras[k] ? () => setCoresSim(v => { const l = { ...v.letras }; delete l[k]; return { ...v, letras: l }; }) : undefined} />
+              );
+            })}
+          </details>
+        )}
+
         <div style={c.bloco}>
           <p style={c.titulo}>4 · Tamanho</p>
           <Slider label="Largura da caixa" valor={r ? Math.round(r.largura) : p.largura} min={40} max={650} passo={5}
@@ -309,7 +373,7 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
               <ambientLight intensity={luzAcesa ? 0.2 : 0.5} />
               <directionalLight position={[40, -40, 80]} intensity={luzAcesa ? 0.3 : 1.1} />
               <Suspense fallback={null}><Environment preset="warehouse" /></Suspense>
-              <Modelo res={res} luzAcesa={luzAcesa} separar={separar && !!res.divisao?.ativo} />
+              <Modelo res={res} luzAcesa={luzAcesa} separar={separar && !!res.divisao?.ativo} cores={coresSim} />
               <OrbitControls makeDefault enableDamping target={[0, 0, res.geo.profundidadeMm / 2]} />
             </Canvas>
           ) : (
@@ -369,7 +433,7 @@ export default function CaixaLuzLogoEditor({ designId, nome, userId, canDownload
 
 // ── Modelo 3D ────────────────────────────────────────────────────────────────
 
-function Modelo({ res, luzAcesa, separar }: { res: Resultado; luzAcesa: boolean; separar: boolean }) {
+function Modelo({ res, luzAcesa, separar, cores }: { res: Resultado; luzAcesa: boolean; separar: boolean; cores: CoresSim }) {
   const { r, geo, corpoTris, tampaTris, divisao } = res;
   const altura = (geo.zFrente ?? geo.profundidadeMm) + r.alturaTotal;
   return (
@@ -378,11 +442,11 @@ function Modelo({ res, luzAcesa, separar }: { res: Resultado; luzAcesa: boolean;
       {separar && divisao?.ativo
         ? divisao.blocos.map(b => (
           <group key={b.id} position={deslocamentoBloco(b, divisao)}>
-            <Conjunto corpoTris={b.corpoTris} tampaTris={b.tampaTris} pecas={b.pecas} geo={geo} luzAcesa={luzAcesa} />
+            <Conjunto corpoTris={b.corpoTris} tampaTris={b.tampaTris} pecas={b.pecas} geo={geo} luzAcesa={luzAcesa} cores={cores} />
           </group>
         ))
         : <>
-          <Conjunto corpoTris={corpoTris} tampaTris={tampaTris} pecas={r.pecas} geo={geo} luzAcesa={luzAcesa} />
+          <Conjunto corpoTris={corpoTris} tampaTris={tampaTris} pecas={r.pecas} geo={geo} luzAcesa={luzAcesa} cores={cores} />
           <PlanosCorte divisao={divisao} altura={altura} />
         </>}
       {luzAcesa && (
@@ -401,8 +465,8 @@ function malhaDe(tris: number[] | null) {
 }
 
 /** Corpo + tampa + frente/cores (a peça inteira ou um bloco). */
-function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa }: {
-  corpoTris: number[] | null; tampaTris: number[] | null; pecas: Pecas['pecas']; geo: Resultado['geo']; luzAcesa: boolean;
+function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa, cores }: {
+  corpoTris: number[] | null; tampaTris: number[] | null; pecas: Pecas['pecas']; geo: Resultado['geo']; luzAcesa: boolean; cores: CoresSim;
 }) {
   const corpoGeo = useMemo(() => malhaDe(corpoTris), [corpoTris]);
   useEffect(() => () => corpoGeo?.dispose(), [corpoGeo]);
@@ -414,7 +478,9 @@ function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa }: {
     for (const peca of pecas) {
       for (const f of peca.fatias) {
         const g = malhaDe(fatiasParaTriangulos([f]));
-        if (g) out.push({ geo: g, cor: f.cor ?? peca.cor, frente: peca.nome === 'base' || peca.nome === 'porta-chaves' });
+        // a frente: a peça "base" ou, nas pausas, a 1.ª fatia da peça única (as outras são os níveis de cor)
+        const frente = peca.nome === 'base' || (peca.nome === 'porta-chaves' && f === peca.fatias[0]);
+        if (g) out.push({ geo: g, cor: f.cor ?? peca.cor, frente });
       }
     }
     return out;
@@ -425,23 +491,28 @@ function Conjunto({ corpoTris, tampaTris, pecas, geo, luzAcesa }: {
     <group>
       {corpoGeo && (
         <mesh geometry={corpoGeo}>
-          <meshStandardMaterial color="#2b2c31" roughness={0.6} />
+          <meshStandardMaterial color={cores.caixa} roughness={0.6} />
         </mesh>
       )}
       {tampaGeo && (
         <mesh geometry={tampaGeo}>
-          <meshStandardMaterial color="#2b2c31" roughness={0.6} />
+          <meshStandardMaterial color={cores.caixa} roughness={0.6} />
         </mesh>
       )}
       {/* a frente assenta no rebaixo de cima do corpo (lib/caixaLuzLogo.js: zFrente) */}
       <group position={[0, 0, geo.zFrente ?? geo.profundidadeMm]}>
-        {malhas.map((m, i) => (
-          <mesh key={i} geometry={m.geo}>
-            {luzAcesa
-              ? <meshBasicMaterial color={m.frente ? '#fff3d6' : m.cor} toneMapped={false} />
-              : <meshStandardMaterial color={m.cor} roughness={0.55} metalness={0.05} />}
-          </mesh>
-        ))}
+        {malhas.map((m, i) => {
+          // cor simulada: a frente tem a sua; as letras trocam pela cor original da imagem
+          const cor = m.frente ? (cores.frente ?? m.cor) : (cores.letras[m.cor.toUpperCase()] ?? m.cor);
+          const acesa = m.frente ? (cores.frente ? brilho(cores.frente) : '#fff3d6') : cor;
+          return (
+            <mesh key={i} geometry={m.geo}>
+              {luzAcesa
+                ? <meshBasicMaterial color={acesa} toneMapped={false} />
+                : <meshStandardMaterial color={cor} roughness={0.55} metalness={0.05} />}
+            </mesh>
+          );
+        })}
       </group>
     </group>
   );
