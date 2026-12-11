@@ -1,7 +1,8 @@
 // Pré-visualização em tempo real dos outros marcadores de copo (parâmetro escondido marcador):
 //   "copo_bailarina" → marcador_copo_bailarina   (bailarina com gancho na mão e palco com o nome)
 //   "copo_gengibre"  → marcador_copo_gengibre    (boneco de gengibre com argola, cobertura e laço)
-//   "copo_borda"     → marcador_copo_nome_borda  (nome numa barra que acaba num gancho em "U")
+//   "copo_borda"     → marcador_copo_nome_borda  (nome numa barra que acaba num gancho em "U";
+//                                                  símbolo opcional encostado à dobra)
 // Templates em prod_designs (scad_template). As mesmas fórmulas: formas 2D (Clipper) extrudidas,
 // arrumadas na mesa como no ficheiro final. Se mudares um .scad, muda também aqui.
 // Coordenadas como no .scad (deitado na mesa, z para cima). Cada peça leva o nome da parte do 3MF
@@ -12,13 +13,14 @@ import type { Font } from 'three-stdlib';
 // @ts-ignore — módulo JS partilhado (extrusão de regiões Clipper em triângulos)
 import { fatiasParaTriangulos } from '@/lib/vetorGeom';
 import { textoShapes, fatorEscala, larguraTexto, EM_POR_SIZE } from '@/lib/etiquetaMochila';
+import { SIMBOLOS_MARCADOR } from '@/lib/simbolosMarcador';
 
 export type ModeloMarcadorExtra = 'bailarina' | 'gengibre' | 'borda' | 'foto';
 const MODELOS: Record<string, ModeloMarcadorExtra> = { copo_bailarina: 'bailarina', copo_gengibre: 'gengibre', copo_borda: 'borda', copo_foto: 'foto' };
 export const modeloMarcadorExtra = (p: Record<string, any> | null | undefined): ModeloMarcadorExtra | null => (p && MODELOS[String(p.marcador)]) || null;
 export const FONTE_OMISSAO: Record<ModeloMarcadorExtra, string> = { bailarina: 'Pacifico', gengibre: 'Luckiest Guy', borda: 'Luckiest Guy', foto: 'Pacifico' };
 export const COR_OMISSAO: Record<string, string> = {
-  corpo: '#111111', nome: '#F472B6', cobertura: '#FFFFFF', acento: '#E0A526',
+  corpo: '#111111', nome: '#F472B6', simbolo: '#DC2626', cobertura: '#FFFFFF', acento: '#E0A526',
   laco_1: '#16A34A', laco_2: '#DC2626', laco_3: '#FACC15', laco_4: '#7C3AED', laco_5: '#1E3A8A', laco_6: '#F472B6', laco_7: '#F97316', laco_8: '#38BDF8',
 };
 // Paleta de reserva para as cores da imagem (marcador "foto"), só até se saber a cor real detetada.
@@ -335,21 +337,37 @@ function borda(p: Record<string, any>, font: Font | null): PecasMarcador {
   const esp = lim(num(p.espessura, 3), 2, 5), vidro = lim(num(p.espessura_vidro, 2.5), 1, 6);
   const W = 2.0, SOBRE = 0.4, PERNA = 22, PONTA = 3;
   const ANG_PONTA = 25; // abertura da ponta do gancho (fechada um pouco, para apertar melhor no copo)
-  const gP = Math.max(0.6, vidro - 0.6), rc = (vidro + 1.2 + W) / 2, xi = -4 - larg - 2;
+  const met = FONTES_BORDA[String(p.fonte ?? 'Luckiest Guy')] ?? [1.02, 0.19, 0.07];
+  // símbolo pequenino (coração, estrela, …) por fora, encostado à dobra — igual em todos
+  const sim = SIMBOLOS_MARCADOR[String(p.simbolo ?? 'Nenhum')];
+  const fsim = lim(num(p.tamanho_simbolo, 70), 50, 120) / 100, FOLGA_DOBRA = 0.8, AFUNDA = 0.6;
+  const entS = lim(num(p.enterrar_simbolo, 0), 0, 1.6), rotS = lim(num(p.rodar_simbolo, 0), -30, 30);
+  const yS = Math.max(-W / 2 + 0.4, W / 2 - SOBRE - (sim && !sim.plano ? AFUNDA : 0) - entS);
+  const hS = W / 2 - SOBRE + (met[0] - 0.01 - met[2]) * tam * fsim - yS, wS = sim ? sim.w * hS : 0;
+  const meiaS = (wS / 2) * Math.cos(rotS * RAD) + hS * Math.abs(Math.sin(rotS * RAD));   // rodado
+  const R = sim ? Math.max(0, FOLGA_DOBRA + 2 * meiaS + 1.5 - 4) : 0;
+  const gP = Math.max(0.6, vidro - 0.6), rc = (vidro + 1.2 + W) / 2, xi = -4 - larg - R - 2;
   const a: V2 = [0, -2 * rc], b: V2 = [-PERNA, -(gP + W)];
   const gancho = uniao([
     ...osso([xi, 0], [0, 0], W / 2),
     ...intersecao(diferenca([circulo(0, -rc, rc + W / 2, 48)], [circulo(0, -rc, rc - W / 2, 48)]), [ret(0, -2 * rc - W, rc + W, 2 * rc + 2 * W)]),
     ...osso(a, b, W / 2), ...osso(b, [b[0] - PONTA * Math.cos(ANG_PONTA * RAD), b[1] - PONTA * Math.sin(ANG_PONTA * RAD)], W / 2),
   ]);
-  const met = FONTES_BORDA[String(p.fonte ?? 'Luckiest Guy')] ?? [1.02, 0.19, 0.07];
   const maius = /^s/i.test(String(p.maiusculas ?? '').trim());
-  const porcol = q > 6 ? Math.ceil(q / 2) : q, passoY = tam * 1.55 + 2 * rc + W + 2, passoX = larg + 6 + 2 * rc + W + 8;
+  const porcol = q > 6 ? Math.ceil(q / 2) : q, passoY = tam * 1.55 + 2 * rc + W + 2, passoX = larg + R + 6 + 2 * rc + W + 8;
   const out: PecasMarcador = { corpo: [], nome: [] };
+  let simb: Path[] = [];
+  if (sim) {
+    const c = Math.cos(rotS * RAD), sn = Math.sin(rotS * RAD), x0 = -FOLGA_DOBRA - meiaS;
+    const [fora, ...buracos] = sim.aneis.map((a) => poligono(a.map(([x, y]) => [x0 + (x * c - y * sn) * hS, yS + (x * sn + y * c) * hS] as V2)));
+    simb = diferenca(intersecao(diferenca([fora], buracos), [ret(xi, -W / 2, -xi, 100)]), gancho);
+    out.simbolo = [];
+  }
   nomesDe(p, q).forEach((n0, i) => {
     const nome = maius ? n0.toUpperCase() : n0;
     const dx = Math.floor(i / porcol) * passoX, dy = -(i % porcol) * passoY;
     extrudir(out.corpo, gancho, 0, esp, dx, dy);
+    if (simb.length) extrudir(out.simbolo, simb, 0, esp, dx, dy);
     if (nome && font) {
       const s = tam * Math.max(0.05, fatorEscala(font, nome, tam, larg));
       const txt = intersecao(textoBase(font, nome, s), [ret(-500, -W + SOBRE + met[2] * s, 1000, 100)]);   // nada para baixo da barra
