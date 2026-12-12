@@ -25,6 +25,9 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
   const [marcaDisp, setMarcaDisp] = useState(false);
   const [comMarca, setComMarca] = useState(false);
   const [corMarca, setCorMarca] = useState('#159AE3');
+  // posição da marca, vista de trás: −100 esquerda/baixo … 0 meio … 100 direita/cima
+  const [posX, setPosX] = useState(0);
+  const [posY, setPosY] = useState(0);
 
   useEffect(() => {
     let vivo = true;
@@ -47,7 +50,7 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
       const res = await fetch('/api/download-stl', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access_token}` },
-        body: JSON.stringify({ design_id: designId, params: marcaDisp && comMarca ? { ...params, marca_pp3d: 1, cor_marca: corMarca } : params }),
+        body: JSON.stringify({ design_id: designId, params: marcaDisp && comMarca ? { ...params, marca_pp3d: 1, cor_marca: corMarca, marca_pos_x: posX, marca_pos_y: posY } : params }),
       });
 
       if (res.status === 402) {
@@ -105,6 +108,27 @@ export default function DownloadStlButton({ designId, params, onSuccess, label =
                   border: corMarca === hex ? '2px solid #34d399' : '1px solid #334155',
                 }} />
               ))}
+            </div>
+          )}
+          {comMarca && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>Posição (vista de trás){posX === 0 && posY === 0 ? ' — ao meio' : ''}:</span>
+              {([['← Esquerda', 'Direita →', posX, setPosX], ['↓ Baixo', 'Cima ↑', posY, setPosY]] as const).map(([a, b, v, setV]) => (
+                <div key={a} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, color: '#94a3b8' }}>
+                  <span style={{ width: 54 }}>{a}</span>
+                  <input type="range" min={-100} max={100} step={10} value={v}
+                    onChange={e => { setV(Number(e.target.value)); setDone(false); }}
+                    style={{ flex: 1, accentColor: '#34d399' }} />
+                  <span style={{ width: 50, textAlign: 'right' }}>{b}</span>
+                </div>
+              ))}
+              {(posX !== 0 || posY !== 0) && (
+                <button type="button" onClick={() => { setPosX(0); setPosY(0); setDone(false); }}
+                  style={{ alignSelf: 'flex-start', fontSize: 10, color: '#94a3b8', background: 'transparent', border: '1px solid #334155', borderRadius: 6, padding: '2px 8px', cursor: 'pointer' }}>
+                  ↺ Ao meio
+                </button>
+              )}
+              <span style={{ fontSize: 10, color: '#64748b' }}>Vai o mais perto possível deste lado, sempre numa zona plana com espaço.</span>
             </div>
           )}
         </div>
