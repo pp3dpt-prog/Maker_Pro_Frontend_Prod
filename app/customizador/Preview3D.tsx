@@ -1971,7 +1971,7 @@ function RodaDentadaPreview({ params, rodar }: { params: Record<string, any>; ro
   // câmara: afasta/aproxima quando o tamanho muda muito
   const { camera, controls } = useThree() as any;
   useEffect(() => {
-    const d = raio * 2.6 + 20;
+    const d = raio * 3.2 + 30;
     const v = camera.position.clone(); if (v.lengthSq() < 1e-6) v.set(1, 1, 1);
     v.normalize().multiplyScalar(d); camera.position.copy(v); camera.near = Math.max(0.05, d / 200); camera.far = d * 20; camera.updateProjectionMatrix();
     controls?.target?.set(0, 0, 0); controls?.update?.();
