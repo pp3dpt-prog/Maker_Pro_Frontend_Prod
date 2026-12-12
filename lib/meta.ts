@@ -4,6 +4,13 @@
 //
 // Env vars necessárias (ver .env.example):
 //   META_PAGE_ACCESS_TOKEN, META_PAGE_ID, META_IG_USER_ID, META_AD_ACCOUNT_ID (opcional, só pago)
+//
+// Vários perfis de marca (lib/perfis-marca.ts): a PP3D usa as env vars acima; cada outro
+// perfil usa as mesmas com prefixo próprio, ex.: META_PPTRONICA_PAGE_ID,
+// META_PPTRONICA_IG_USER_ID e, opcional, META_PPTRONICA_PAGE_ACCESS_TOKEN (sem este,
+// usa o META_PAGE_ACCESS_TOKEN — serve se o utilizador do sistema tiver as duas Páginas).
+// Anúncios pagos e Concorrência continuam só no perfil principal (PP3D).
+import { type PerfilMarca, PERFIL_PRINCIPAL, nomePerfil } from '@/lib/perfis-marca';
 
 const GRAPH_VERSION = 'v21.0';
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
@@ -15,33 +22,51 @@ export class MetaApiError extends Error {
   }
 }
 
+const PREFIXO_ENV: Record<PerfilMarca, string> = {
+  pp3d: 'META_',
+  pptronica: 'META_PPTRONICA_',
+};
+
+function envPerfil(perfil: PerfilMarca, chave: 'PAGE_ACCESS_TOKEN' | 'PAGE_ID' | 'IG_USER_ID'): string {
+  const nome = `${PREFIXO_ENV[perfil]}${chave}`;
+  const valor = process.env[nome] || (chave === 'PAGE_ACCESS_TOKEN' ? process.env.META_PAGE_ACCESS_TOKEN : undefined);
+  if (!valor) throw new MetaApiError(`${nome} não configurado (perfil ${nomePerfil(perfil)}).`);
+  return valor;
+}
+
+/** Diz se um perfil tem as credenciais mínimas para publicar (sem lançar erro). */
+export function perfilConfigurado(perfil: PerfilMarca): boolean {
+  try { envPerfil(perfil, 'PAGE_ACCESS_TOKEN'); envPerfil(perfil, 'PAGE_ID'); envPerfil(perfil, 'IG_USER_ID'); return true; }
+  catch { return false; }
+}
+
 // Token configurado: normalmente o de um utilizador do sistema (System User) do
 // Business Manager, que serve para Instagram e Marketing API.
-function pageToken(): string {
-  const token = process.env.META_PAGE_ACCESS_TOKEN;
-  if (!token) throw new MetaApiError('META_PAGE_ACCESS_TOKEN não configurado.');
-  return token;
+function pageToken(perfil: PerfilMarca = PERFIL_PRINCIPAL): string {
+  return envPerfil(perfil, 'PAGE_ACCESS_TOKEN');
 }
+const pageIdDe = (perfil: PerfilMarca) => envPerfil(perfil, 'PAGE_ID');
+const igUserIdDe = (perfil: PerfilMarca) => envPerfil(perfil, 'IG_USER_ID');
 
 // Publicar e ler estatísticas na Página de Facebook exige um token DA PÁGINA;
 // com um token de utilizador/System User a Meta responde (#200) "publish_actions
 // deprecated". Pedimos o token da página com o token configurado (se este já for
 // de página, a Meta devolve-o igual) e guardamo-lo em memória enquanto a função vive.
-let tokenPaginaCache: string | null = null;
+const tokenPaginaCache = new Map<PerfilMarca, string>();
 
-async function tokenDaPagina(): Promise<string> {
-  if (tokenPaginaCache) return tokenPaginaCache;
-  const pageId = process.env.META_PAGE_ID;
-  if (!pageId) throw new MetaApiError('META_PAGE_ID não configurado.');
+async function tokenDaPagina(perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<string> {
+  const emCache = tokenPaginaCache.get(perfil);
+  if (emCache) return emCache;
+  const pageId = pageIdDe(perfil);
 
-  const json = await graphFetch(`/${pageId}`, { fields: 'access_token' }, 'GET');
+  const json = await graphFetch(`/${pageId}`, { fields: 'access_token' }, 'GET', pageToken(perfil));
   if (!json.access_token) {
     throw new MetaApiError(
-      'Não foi possível obter o token da Página. Confirma que o utilizador do sistema tem acesso total à Página e as permissões pages_manage_posts e pages_read_engagement.'
+      `Não foi possível obter o token da Página ${nomePerfil(perfil)}. Confirma que o utilizador do sistema tem acesso total à Página e as permissões pages_manage_posts e pages_read_engagement.`
     );
   }
-  tokenPaginaCache = json.access_token as string;
-  return tokenPaginaCache;
+  tokenPaginaCache.set(perfil, json.access_token as string);
+  return json.access_token as string;
 }
 
 async function graphFetch(
@@ -66,46 +91,45 @@ async function graphFetch(
 
 // ── Publicação orgânica ─────────────────────────────────────────────────────
 
-export async function publicarFacebook(texto: string, imagemUrl: string): Promise<{ postId: string }> {
-  const pageId = process.env.META_PAGE_ID;
-  if (!pageId) throw new MetaApiError('META_PAGE_ID não configurado.');
+export async function publicarFacebook(texto: string, imagemUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ postId: string }> {
+  const pageId = pageIdDe(perfil);
 
   const json = await graphFetch(`/${pageId}/photos`, {
     url: imagemUrl,
     caption: texto,
     published: 'true',
-  }, 'POST', await tokenDaPagina());
+  }, 'POST', await tokenDaPagina(perfil));
 
   return { postId: json.post_id ?? json.id };
 }
 
-export async function publicarInstagram(legenda: string, imagemUrl: string): Promise<{ mediaId: string }> {
-  const igUserId = process.env.META_IG_USER_ID;
-  if (!igUserId) throw new MetaApiError('META_IG_USER_ID não configurado.');
+export async function publicarInstagram(legenda: string, imagemUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
+  const igUserId = igUserIdDe(perfil);
+  const token = pageToken(perfil);
 
   // Passo 1: criar o container de media
   const container = await graphFetch(`/${igUserId}/media`, {
     image_url: imagemUrl,
     caption: legenda,
-  }, 'POST');
+  }, 'POST', token);
 
   // Passo 1b: o Instagram descarrega e processa a imagem em segundo plano; publicar
   // antes de terminar dá "Media ID is not available". Esperamos pelo estado FINISHED.
-  await esperarContainerInstagram(container.id);
+  await esperarContainerInstagram(container.id, token);
 
   // Passo 2: publicar o container
   const publicado = await graphFetch(`/${igUserId}/media_publish`, {
     creation_id: container.id,
-  }, 'POST');
+  }, 'POST', token);
 
   return { mediaId: publicado.id };
 }
 
-async function esperarContainerInstagram(containerId: string, limiteMs = 40_000) {
+async function esperarContainerInstagram(containerId: string, token: string, limiteMs = 40_000) {
   const inicio = Date.now();
   let intervaloMs = 1_500;
   while (Date.now() - inicio < limiteMs) {
-    const json = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET');
+    const json = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET', token);
     const estado: string | undefined = json.status_code;
     if (estado === 'FINISHED' || estado === 'PUBLISHED') return;
     if (estado === 'ERROR' || estado === 'EXPIRED') {
@@ -124,26 +148,26 @@ async function esperarContainerInstagram(containerId: string, limiteMs = 40_000)
 //   2. estadoContainerInstagram() + publicarContainerInstagram() — no mesmo pedido se ficar
 //      pronto depressa, senão num ciclo seguinte do cron (de 30 em 30 min).
 
-export async function criarContainerReelInstagram(legenda: string, videoUrl: string): Promise<{ containerId: string }> {
-  const igUserId = process.env.META_IG_USER_ID;
-  if (!igUserId) throw new MetaApiError('META_IG_USER_ID não configurado.');
+export async function criarContainerReelInstagram(legenda: string, videoUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ containerId: string }> {
+  const igUserId = igUserIdDe(perfil);
   const json = await graphFetch(`/${igUserId}/media`, {
     media_type: 'REELS',
     video_url: videoUrl,
     caption: legenda,
     share_to_feed: 'true',
-  }, 'POST');
+  }, 'POST', pageToken(perfil));
   return { containerId: json.id };
 }
 
 export type EstadoContainer = 'pronto' | 'a_processar' | 'publicado';
 
 /** Espera até `limiteMs` pelo processamento do container; lança erro se falhou ou expirou. */
-export async function estadoContainerInstagram(containerId: string, limiteMs = 45_000): Promise<EstadoContainer> {
+export async function estadoContainerInstagram(containerId: string, limiteMs = 45_000, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<EstadoContainer> {
   const inicio = Date.now();
   let intervaloMs = 3_000;
+  const token = pageToken(perfil);
   for (;;) {
-    const json = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET');
+    const json = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET', token);
     const estado: string | undefined = json.status_code;
     if (estado === 'FINISHED') return 'pronto';
     if (estado === 'PUBLISHED') return 'publicado';
@@ -156,10 +180,9 @@ export async function estadoContainerInstagram(containerId: string, limiteMs = 4
   }
 }
 
-export async function publicarContainerInstagram(containerId: string): Promise<{ mediaId: string }> {
-  const igUserId = process.env.META_IG_USER_ID;
-  if (!igUserId) throw new MetaApiError('META_IG_USER_ID não configurado.');
-  const json = await graphFetch(`/${igUserId}/media_publish`, { creation_id: containerId }, 'POST');
+export async function publicarContainerInstagram(containerId: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
+  const igUserId = igUserIdDe(perfil);
+  const json = await graphFetch(`/${igUserId}/media_publish`, { creation_id: containerId }, 'POST', pageToken(perfil));
   return { mediaId: json.id };
 }
 
@@ -168,10 +191,9 @@ export async function publicarContainerInstagram(containerId: string): Promise<{
  * buscar o ficheiro ao URL público e processa-o depois; o pedido não fica à espera disso.
  * Devolve o video_id, que é o identificador do Reel.
  */
-export async function publicarReelFacebook(descricao: string, videoUrl: string): Promise<{ videoId: string }> {
-  const pageId = process.env.META_PAGE_ID;
-  if (!pageId) throw new MetaApiError('META_PAGE_ID não configurado.');
-  const token = await tokenDaPagina();
+export async function publicarReelFacebook(descricao: string, videoUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ videoId: string }> {
+  const pageId = pageIdDe(perfil);
+  const token = await tokenDaPagina(perfil);
 
   // 1. Abrir a sessão de upload
   const inicio = await graphFetch(`/${pageId}/video_reels`, { upload_phase: 'start' }, 'POST', token);
@@ -200,13 +222,13 @@ export async function publicarReelFacebook(descricao: string, videoUrl: string):
   return { videoId };
 }
 
-export async function obterInsightsPost(mediaId: string, canal: 'instagram' | 'facebook') {
+export async function obterInsightsPost(mediaId: string, canal: 'instagram' | 'facebook', perfil: PerfilMarca = PERFIL_PRINCIPAL) {
   const metricas = canal === 'instagram'
     ? 'impressions,reach,likes,comments,saved'
     : 'post_impressions,post_engaged_users';
 
   // Estatísticas de posts da Página também precisam do token da página.
-  const token = canal === 'facebook' ? await tokenDaPagina() : pageToken();
+  const token = canal === 'facebook' ? await tokenDaPagina(perfil) : pageToken(perfil);
   const json = await graphFetch(`/${mediaId}/insights`, { metric: metricas }, 'GET', token);
   const resultado: Record<string, number> = {};
   for (const item of json.data ?? []) {
@@ -360,11 +382,11 @@ async function insightsTolerante(caminho: string, listas: string[], token: strin
   return null;
 }
 
-export async function estadoInstagram(mediaId: string | null, containerId: string | null): Promise<EstadoPlataforma> {
+export async function estadoInstagram(mediaId: string | null, containerId: string | null, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<EstadoPlataforma> {
   if (!mediaId) {
     if (!containerId) return { estado: 'nao_publicado' };
     try {
-      const c = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET');
+      const c = await graphFetch(`/${containerId}`, { fields: 'status_code,status' }, 'GET', pageToken(perfil));
       if (c.status_code === 'ERROR' || c.status_code === 'EXPIRED') {
         return { estado: 'erro', detalhe: `Container ${c.status_code}${c.status ? `: ${c.status}` : ''}` };
       }
@@ -374,7 +396,10 @@ export async function estadoInstagram(mediaId: string | null, containerId: strin
     }
   }
 
-  const token = pageToken();
+  let token: string;
+  try { token = pageToken(perfil); } catch (e) {
+    return { estado: 'erro', detalhe: e instanceof Error ? e.message : 'Sem token.' };
+  }
   try {
     const m = await graphFetch(`/${mediaId}`, { fields: 'permalink,timestamp,media_type,like_count,comments_count' }, 'GET', token);
     const metricas: Record<string, number> = {
@@ -401,10 +426,10 @@ export async function estadoInstagram(mediaId: string | null, containerId: strin
   }
 }
 
-export async function estadoFacebook(postId: string | null, ehReel: boolean): Promise<EstadoPlataforma> {
+export async function estadoFacebook(postId: string | null, ehReel: boolean, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<EstadoPlataforma> {
   if (!postId) return { estado: 'nao_publicado' };
   let token: string;
-  try { token = await tokenDaPagina(); } catch (e) {
+  try { token = await tokenDaPagina(perfil); } catch (e) {
     return { estado: 'erro', detalhe: e instanceof Error ? e.message : 'Sem token da Página.' };
   }
 
@@ -536,8 +561,7 @@ export interface PerfilConcorrente {
 }
 
 export async function perfilConcorrente(username: string, nPosts = 30): Promise<PerfilConcorrente> {
-  const igUserId = process.env.META_IG_USER_ID;
-  if (!igUserId) throw new MetaApiError('META_IG_USER_ID não configurado.');
+  const igUserId = igUserIdDe(PERFIL_PRINCIPAL);
   const u = username.replace(/^@/, '').trim().toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(u)) throw new MetaApiError(`"${username}" não é um nome de utilizador do Instagram válido.`);
 
