@@ -1,6 +1,6 @@
 'use client';
 
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Grid, Environment } from '@react-three/drei';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -29,6 +29,8 @@ import { construirMarcadorExtra, construirMarcadorFoto, modeloMarcadorExtra, tem
 import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, numCoresEnfeite } from '@/lib/marcadoresCopo';
 import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
+import { construirRodas, isRodaDentada, COR_RODA, configRodas, medidasRodas, type MedidasRodas } from '@/lib/rodaDentada';
+const construirMedidas = (p: Record<string, any>) => medidasRodas(configRodas(p));
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
 import { EstimadorCena, CartaoEstimativa, type DadosEstimativa } from './EstimativaCusto';
 
@@ -1937,6 +1939,52 @@ function AmbientadorPreview({ params, abrir, cheiro }: { params: Record<string, 
   return <primitive object={grupo} />;
 }
 
+// ── Rodas dentadas (roda = "dentada") — ver lib/rodaDentada.ts (a mesma malha do STL) ──
+// Com par, a roda 2 aparece já engrenada à distância entre eixos; "Rodar" põe as duas a girar
+// (a roda 2 à razão z1/z2, no sentido contrário). A câmara afasta-se conforme o tamanho.
+function RodaDentadaPreview({ params, rodar }: { params: Record<string, any>; rodar: boolean }) {
+  const geomKey = JSON.stringify(Object.entries(params).filter(([k]) => !k.startsWith('cor_')));
+  const { grupo, r1, r2, razao, raio } = useMemo(() => {
+    const { roda1, roda2, medidas, rot2, cfg } = construirRodas(params);
+    const g = new THREE.Group(), a = new THREE.Group(), b = new THREE.Group();
+    const m1 = malhaDeTriangulos(roda1, COR_RODA); if (m1) a.add(m1);
+    if (roda2) { const m2 = malhaDeTriangulos(roda2, COR_RODA); if (m2) b.add(m2); b.position.x = medidas.dist; b.rotation.z = rot2; }
+    g.add(a); g.add(b);
+    if (roda2) g.position.x = -medidas.dist / 2;   // centra o par (depois da rotação, fica em x)
+    const pai = new THREE.Group(); pai.add(g); pai.rotation.x = -Math.PI / 2;
+    const raio = medidas.par ? medidas.dist / 2 + medidas.de2 / 2 + medidas.de1 / 4 : medidas.de1 / 2;
+    return { grupo: pai, r1: a, r2: b, razao: cfg.z1 / cfg.z2, raio: Math.max(raio, cfg.h) };
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  const base2 = useRef(0);
+  useEffect(() => { base2.current = r2.rotation.z; }, [r2]);
+  useFrame((_, dt) => {
+    if (!rodar) return;
+    r1.rotation.z += dt * 0.6;
+    r2.rotation.z -= dt * 0.6 * razao;
+  });
+  useEffect(() => { if (!rodar) { r1.rotation.z = 0; r2.rotation.z = base2.current; } }, [rodar, r1, r2]);
+  const cor = corDe(params.cor_roda, COR_RODA);
+  useEffect(() => {
+    grupo.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.MeshStandardMaterial).color.set(cor); });
+  }, [grupo, cor]);
+  // câmara: afasta/aproxima quando o tamanho muda muito
+  const { camera, controls } = useThree() as any;
+  useEffect(() => {
+    const d = raio * 3.2 + 30;
+    const v = camera.position.clone(); if (v.lengthSq() < 1e-6) v.set(1, 1, 1);
+    v.normalize().multiplyScalar(d); camera.position.copy(v); camera.near = Math.max(0.05, d / 200); camera.far = d * 20; camera.updateProjectionMatrix();
+    controls?.target?.set(0, 0, 0); controls?.update?.();
+  }, [Math.round(raio), camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
+export function medidasTexto(m: MedidasRodas) {
+  const f = (v: number) => v.toLocaleString('pt-PT', { maximumFractionDigits: 2 });
+  return `Módulo ${f(m.m)} · Ø primitivo ${f(m.dp1)} mm · Ø exterior ${f(m.de1)} mm` +
+    (m.par ? ` · roda 2: Ø prim. ${f(m.dp2)} / Ø ext. ${f(m.de2)} mm · entre eixos ${f(m.dist)} mm` : '');
+}
+
 // ── Componente principal ──
 export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCaixaLuz, estimativaCusto }: Preview3DProps) {
   const [dadosEst, setDadosEst] = useState<DadosEstimativa>(null);
@@ -1948,6 +1996,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const [virado, setVirado] = useState(false);   // porta-chaves frente e verso: mostrar o verso por cima
   const [abrir, setAbrir] = useState(0);     // porta-chaves suporte: 0 = fechado, 1 = aberto (aba no batente)
   const [cheiro, setCheiro] = useState(1);   // ambientador com tampa regulável: 1 = máximo, 0 = fechado
+  const [rodar, setRodar] = useState(true);  // rodas dentadas: animar o par
   const isNameKey   = !isPetTag && typeof params.Text === 'string' && typeof params.Font_name === 'string';
   // Tem de vir ANTES de isLetraNome: o schema da caixa de luz partilha quase
   // todos os nomes de parâmetros com "Letras Decorativas" (letra, nome,
@@ -1986,7 +2035,10 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const isMarcadoresModelo = !isPortaChavesModelo && !isPortaChavesExtra && (isMarcadoresCopo(params) || !!modeloMarcadorExtra(params));
   // Ambientador para o carro: parâmetro escondido ambientador = "carro" (lib/ambientadorCarro.ts)
   const isAmbientadorModelo = !isPetTag && isAmbientadorCarro(params);
-  const outroModelo = isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
+  // Rodas dentadas: parâmetro escondido roda = "dentada" (lib/rodaDentada.ts)
+  const isRodaModelo = !isPetTag && isRodaDentada(params);
+  const medidasRoda = useMemo(() => (isRodaModelo ? construirMedidas(params) : null), [isRodaModelo, JSON.stringify(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outroModelo = isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
   const isBaseCoposModelo = !outroModelo && isBaseCopos(params);
   const isSuporteModelo   = !outroModelo && !isBaseCoposModelo && isSuporteBases(params);
   const isNomeFlexModelo  = !outroModelo && !isBaseCoposModelo && !isSuporteModelo && isNomeFlexivel(params);
@@ -2008,7 +2060,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <Canvas
         camera={{
-          position: isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
+          position: isRodaModelo ? [60, 70, 90] : isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
           fov: 45,
           near: 0.1,
           far: 2500,
@@ -2037,7 +2089,9 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             cellColor="#0b0f14"
           />
 
-          {isAmbientadorModelo ? (
+          {isRodaModelo ? (
+            <RodaDentadaPreview params={params} rodar={rodar} />
+          ) : isAmbientadorModelo ? (
             <AmbientadorPreview params={params} abrir={abrir} cheiro={cheiro} />
           ) : isPortaChavesModelo ? (
             <PortaChavesSuportePreview params={params} abrir={abrir} />
@@ -2097,8 +2151,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             makeDefault
             enablePan={false}
             target={isIluminaria ? [0, 80, 0] : isTelemovelModelo ? [0, 60, 0] : (isDecoModelo || isNatalDecoModelo) ? [0, 50, 0] : isArvoreModelo ? [0, 70, 0] : undefined}
-            minDistance={isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
-            maxDistance={isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
+            minDistance={isRodaModelo ? 8 : isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
+            maxDistance={isRodaModelo ? 2000 : isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
             maxPolarAngle={isEsquadro ? Math.PI : Math.PI / 2.1}
           />
         </Suspense>
@@ -2115,6 +2169,16 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>📱 Abrir</span>
           <input type="range" min={0} max={100} value={Math.round(abrir * 100)} onChange={(e) => setAbrir(Number(e.target.value) / 100)} style={{ flex: 1 }} aria-label="Abrir o suporte" />
           <span style={{ fontSize: 12, color: '#94a3b8', width: 70, textAlign: 'right' }}>{abrir <= 0.001 ? 'fechado' : abrir >= 0.999 ? 'aberto' : `${Math.round(abrir * 100)}%`}</span>
+        </div>
+      )}
+      {isRodaModelo && medidasRoda && (
+        <div style={{ position: 'absolute', left: 12, right: 12, bottom: 64, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: 'rgba(15,23,42,0.8)', borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
+          <span style={{ fontSize: 12, color: '#cbd5e1', flex: 1 }}>⚙️ {medidasTexto(medidasRoda)}</span>
+          {medidasRoda.par && (
+            <button type="button" onClick={() => setRodar((v) => !v)} style={{ padding: '5px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.85)', color: '#e2e8f0', whiteSpace: 'nowrap' }}>
+              {rodar ? '⏸ Parar' : '▶ Rodar'}
+            </button>
+          )}
         </div>
       )}
       {isAmbientadorModelo && (
