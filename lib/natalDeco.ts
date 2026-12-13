@@ -1,5 +1,5 @@
 // Pré-visualização em tempo real dos modelos de Natal da família "Decoração":
-//   rena, anjo, gorro_bombom, casinha, cena_led, silhueta_porta, arvore_nomes
+//   rena, anjo, gorro_bombom, casinha, cena_led, silhueta_porta, arvore_nomes, bola_natal
 // As mesmas contas de Maker_Pro_Docker_Prod/templates/decoracao/partes/<modelo>.scad e
 // _natal_comum.scad; as formas 2D (lib/natalDeco.json) vêm de scripts/gerar_natal_deco.mjs
 // (backend) — os mesmos pontos que o OpenSCAD usa. Se mudares um .scad, muda também aqui.
@@ -64,8 +64,10 @@ function formaArvore(n: number, k: number): CPath[] {
   return f.map((q) => q.map(({ X, Y }) => ({ X: Math.round(X * k), Y: Math.round(Y * k) })));
 }
 
-export type ModeloNatal = 'rena' | 'anjo' | 'gorro_bombom' | 'casinha' | 'cena_led' | 'silhueta_porta' | 'arvore_nomes';
-const MODELOS: ModeloNatal[] = ['rena', 'anjo', 'gorro_bombom', 'casinha', 'cena_led', 'silhueta_porta', 'arvore_nomes'];
+export type ModeloNatal = 'rena' | 'anjo' | 'gorro_bombom' | 'casinha' | 'cena_led' | 'silhueta_porta' | 'arvore_nomes' | 'bola_natal';
+const MODELOS: ModeloNatal[] = ['rena', 'anjo', 'gorro_bombom', 'casinha', 'cena_led', 'silhueta_porta', 'arvore_nomes', 'bola_natal'];
+/** Modelos com texto (a pré-visualização carrega a fonte). */
+export const NATAL_COM_TEXTO: ModeloNatal[] = ['arvore_nomes', 'bola_natal'];
 export function modeloNatalDeco(p: Record<string, any> | null | undefined): ModeloNatal | null {
   const m = p?.deco;
   return typeof m === 'string' && (MODELOS as string[]).includes(m) ? (m as ModeloNatal) : null;
@@ -413,7 +415,75 @@ function arvoreNomes(p: Record<string, any>, font: Font | null): Parte[] {
   return out;
 }
 
-/** Partes (mm, z para cima, z = 0 em baixo) do modelo indicado em p.deco. font só para a árvore com nomes. */
+// ── Bola de Natal de enroscar com nome (bola_natal.scad) ──
+// Montada (bola completa) ou cada peça como sai na mesa. A rosca aparece como anéis (só visual);
+// o nome é projetado de frente (−y) na casca, como o intersection() do .scad.
+function bolaNatal(p: Record<string, any>, font: Font | null): Parte[] {
+  const D = cl(num(p.diametro, 80), 50, 120), w = cl(num(p.parede, 1.6), 1.2, 3), rel = cl(num(p.relevo_nome, 1), 0.6, 2);
+  const fg = cl(num(p.folga_rosca, 0.35), 0.2, 0.6), arg = sim(p.argola, true), pecas = str(p.pecas, 'Bola completa (3 peças)');
+  const nome = typeof p.nome === 'string' ? p.nome : 'Maria';
+  const R = D / 2, r = R - w, P = 2.5, HD = 0.52 * P, rT = r - 2 - fg, hb = 8, Hr = 2 * hb - 0.8, rI = rT - HD - 1.6, k = D / 100;
+  const COR = '#C62828', OURO = '#E0B341';
+  const lathe = (pts: [number, number][], n = 96) =>
+    new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(Math.max(0, x), y)), n).rotateX(Math.PI / 2);
+  // dente (só visual): anéis com o perfil do filete, de z0 a z1, a partir do raio base com profundidade HD (sinal s)
+  const dentes = (base: number, s: number, z0: number, z1: number): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let z = z0; z <= z1 + 1e-6; z += P / 4) out.push([base + s * HD * (Math.round((z - z0) / (P / 4)) % 2 ? 1 : 0), z]);
+    return out;
+  };
+  // metade com a abertura em z = 0 e a cúpula para cima: casca + cinta com rosca fêmea
+  const metade = (): THREE.BufferGeometry[] => {
+    const N = 40, pts: [number, number][] = [];
+    for (let i = 0; i <= N; i++) { const t = (Math.PI / 2) * (i / N); pts.push([R * Math.cos(t), R * Math.sin(t)]); }
+    for (let i = N; i >= 0; i--) { const t = (Math.PI / 2) * (i / N); pts.push([r * Math.cos(t), r * Math.sin(t)]); }
+    pts.push([R, 0]);
+    const yb = Math.sqrt(Math.max(0, r * r - (hb + 1) ** 2));
+    const cinta: [number, number][] = [[r, 0], ...dentes(rT + fg - HD, 1, 0, hb), [rT + fg + 0.4, hb], [yb, hb + 1], [r, 0]];
+    return [lathe(pts, 120), lathe(cinta, 96)];
+  };
+  const nomeGeo = (): THREE.BufferGeometry | null => {
+    if (!font || !nome) return null;
+    const esc = fatorEscala(font, nome, 16, 70);
+    const sh = textoShapes(font, nome, 16 * k, esc, 0, 0);
+    if (!sh.length) return null;
+    const prof = rel + 0.6, zc = 0.4 * R;
+    const g = new THREE.ExtrudeGeometry(sh, { depth: prof, bevelEnabled: false, curveSegments: 10 });
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getY(i) + zc, d = pos.getZ(i);
+      const ys = Math.sqrt(Math.max(0, R * R - x * x - z * z));
+      pos.setXYZ(i, x, -(ys - 0.6 + d), Math.max(0.5, z));
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const argola = (): THREE.BufferGeometry[] => {
+    const rc = Math.max(5, 0.2 * R), hc = Math.max(4, 0.12 * R), z0 = Math.sqrt(R * R - rc * rc) - 0.6;
+    const ro = 3.5 + 0.03 * D, ri = ro - 2.2;
+    const tampa = new THREE.CylinderGeometry(rc - 0.4, rc, hc, 48).rotateX(Math.PI / 2).translate(0, 0, z0 + hc / 2);
+    const anel = new THREE.TorusGeometry((ro + ri) / 2, (ro - ri) / 2, 12, 40).rotateX(Math.PI / 2).translate(0, 0, z0 + hc + ri);
+    return [tampa, anel];
+  };
+  const cima = (): Parte[] => {
+    const out: Parte[] = metade().map((geo) => ({ geo, cor: COR }));
+    const n = nomeGeo(); if (n) out.push({ geo: n, cor: OURO });
+    if (arg) for (const geo of argola()) out.push({ geo, cor: OURO });
+    return out;
+  };
+  const rosca = () => lathe([[rI, 0], [rT - HD - 0.3, 0], ...dentes(rT - HD, 1, 1, Hr - 1), [rT - HD - 0.3, Hr], [rI, Hr], [rI, 0]], 96);
+
+  if (pecas === 'Só a metade de cima') return cima();
+  if (pecas === 'Só a metade de baixo') return metade().map((geo) => ({ geo, cor: COR }));
+  if (pecas === 'Só a rosca') return [{ geo: rosca(), cor: '#F5F5F4' }];
+  // bola montada: equador em z = R; a metade de baixo é a de cima virada (roda 180° em x)
+  const out: Parte[] = cima().map(({ geo, cor }) => ({ geo: geo.translate(0, 0, R), cor }));
+  for (const geo of metade()) out.push({ geo: geo.rotateX(Math.PI).translate(0, 0, R), cor: COR });
+  out.push({ geo: rosca().translate(0, 0, R - Hr / 2), cor: '#F5F5F4' });
+  return out;
+}
+
+/** Partes (mm, z para cima, z = 0 em baixo) do modelo indicado em p.deco. font só para os modelos com texto. */
 export function construirNatalDeco(p: Record<string, any>, font: Font | null = null): Parte[] {
   switch (modeloNatalDeco(p)) {
     case 'rena': return rena(p);
@@ -423,6 +493,7 @@ export function construirNatalDeco(p: Record<string, any>, font: Font | null = n
     case 'cena_led': return cenaLed(p);
     case 'silhueta_porta': return silhuetaPorta(p);
     case 'arvore_nomes': return arvoreNomes(p, font);
+    case 'bola_natal': return bolaNatal(p, font);
     default: return [];
   }
 }
