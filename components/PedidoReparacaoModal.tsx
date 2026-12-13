@@ -12,6 +12,9 @@ type Props = {
 export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: Props) {
   const [equipamento, setEquipamento] = useState('');
   const [problema, setProblema] = useState('');
+  const [marca, setMarca] = useState('');
+  const [modelo, setModelo] = useState('');
+  const [numeroSerie, setNumeroSerie] = useState('');
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState(defaultEmail ?? '');
   const [telefone, setTelefone] = useState('');
@@ -45,6 +48,9 @@ export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: 
         body: JSON.stringify({
           equipamento: equipamento.trim(),
           problema_descricao: problema.trim(),
+          marca: marca.trim(),
+          modelo: modelo.trim(),
+          numero_serie: numeroSerie.trim(),
           contacto: { nome: nome.trim(), email: email.trim(), telefone: telefone.trim() },
           morada: morada.trim(),
           notas: notas.trim(),
@@ -121,6 +127,17 @@ export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: 
               </h3>
               <Field label="Que equipamento é? *">
                 <input type="text" value={equipamento} onChange={(e) => setEquipamento(e.target.value)} required placeholder="Ex.: Computador portátil, router, impressora…" style={inputStyle} />
+              </Field>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Field label="Marca">
+                  <input type="text" value={marca} onChange={(e) => setMarca(e.target.value)} placeholder="Ex.: HP" style={inputStyle} />
+                </Field>
+                <Field label="Modelo">
+                  <input type="text" value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: Pavilion 15" style={inputStyle} />
+                </Field>
+              </div>
+              <Field label="Número de série (se souberes)">
+                <input type="text" value={numeroSerie} onChange={(e) => setNumeroSerie(e.target.value)} placeholder="Costuma estar numa etiqueta por baixo ou atrás" style={inputStyle} />
               </Field>
               <Field label="Descreve o problema *">
                 <textarea value={problema} onChange={(e) => setProblema(e.target.value)} required rows={4} placeholder="O que acontece, desde quando, já tentaste alguma coisa…" style={{ ...inputStyle, resize: 'vertical', minHeight: 90 }} />

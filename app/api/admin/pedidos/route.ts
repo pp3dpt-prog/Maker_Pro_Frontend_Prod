@@ -52,6 +52,12 @@ export async function POST(req: NextRequest) {
     user_id: userId || user.id,
     tipo_pedido: tipo,
     equipamento: tipo === 'reparacao' ? equipamento : null,
+    aparelho_marca: txt(b.aparelho_marca) ?? origem?.aparelho_marca ?? null,
+    aparelho_modelo: txt(b.aparelho_modelo) ?? origem?.aparelho_modelo ?? null,
+    aparelho_numero_serie: txt(b.aparelho_numero_serie) ?? origem?.aparelho_numero_serie ?? null,
+    aparelho_acessorios: Array.isArray(b.aparelho_acessorios)
+      ? [...new Set((b.aparelho_acessorios as unknown[]).map(a => txt(a)).filter((a): a is string => !!a))].slice(0, 40)
+      : (origem?.aparelho_acessorios ?? []),
     design_nome: tipo === 'encomenda' ? (txt(b.design_nome) ?? equipamento) : null,
     problema_descricao: txt(b.problema_descricao) ?? origem?.problema_descricao ?? null,
     contacto_nome: nome,
@@ -65,6 +71,9 @@ export async function POST(req: NextRequest) {
     preco_estimado: Number.isFinite(preco) ? preco : null,
   }).select('id').single();
   if (error || !novo) return NextResponse.json({ error: error?.message ?? 'Erro ao criar o registo.' }, { status: 500 });
+  // Apontamentos técnicos: tabela só do admin (os clientes leem as linhas dos seus pedidos)
+  const apont = txt(b.apontamentos);
+  if (apont) await admin.from('prod_pedidos_apontamentos').insert({ pedido_id: novo.id, texto: apont });
 
   // Liga os dois pedidos na cronologia de notas
   const curto = (id: string) => id.slice(0, 8).toUpperCase();

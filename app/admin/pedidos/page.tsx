@@ -10,6 +10,8 @@ interface Pedido {
   id: string;
   design_nome: string | null;
   equipamento: string | null;
+  aparelho_marca: string | null;
+  aparelho_modelo: string | null;
   contacto_nome: string;
   contacto_email: string;
   empresa: string | null;
@@ -44,7 +46,7 @@ export default async function AdminPedidosPage() {
 
   const { data: pedidos, error } = await supabase
     .from('prod_pedidos_orcamento')
-    .select('id, design_nome, equipamento, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
+    .select('id, design_nome, equipamento, aparelho_marca, aparelho_modelo, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
     .order('created_at', { ascending: false });
 
   return (
@@ -109,6 +111,9 @@ export default async function AdminPedidosPage() {
                       </td>
                       <td style={{ padding: '14px 20px', fontWeight: 600, color: '#f1f5f9', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {p.design_nome ?? p.equipamento ?? '—'}
+                        {(p.aparelho_marca || p.aparelho_modelo) && (
+                          <span style={{ display: 'block', color: '#8a96aa', fontSize: 12, fontWeight: 500 }}>{[p.aparelho_marca, p.aparelho_modelo].filter(Boolean).join(' ')}</span>
+                        )}
                       </td>
                       <td style={{ padding: '14px 20px', color: '#cbd5e1', fontSize: 14 }}>
                         {p.contacto_nome}

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ESTADOS_PEDIDO } from '@/components/admin/pedidos/NotasPedido';
 import { avisar } from '@/lib/admin/dialogo';
+import { CamposAparelho } from '@/components/admin/pedidos/AparelhoPedido';
 
 const input: React.CSSProperties = {
   width: '100%', background: '#080c10', border: '1px solid #1e293b', borderRadius: 8,
@@ -25,6 +26,7 @@ function NovoRegisto() {
   const [f, setF] = useState({
     tipo: 'reparacao', estado: 'pendente_orcamento', equipamento: '', design_nome: '', problema_descricao: '',
     contacto_nome: '', contacto_email: '', contacto_telefone: '', empresa: '', morada: '', notas: '', preco_estimado: '',
+    aparelho_marca: '', aparelho_modelo: '', aparelho_numero_serie: '', aparelho_acessorios: [] as string[], apontamentos: '',
   });
   const [origemNome, setOrigemNome] = useState('');
   const [aGuardar, setAGuardar] = useState(false);
@@ -41,6 +43,8 @@ function NovoRegisto() {
       setF(x => ({
         ...x,
         equipamento: p.equipamento ?? p.design_nome ?? '',
+        aparelho_marca: p.aparelho_marca ?? '', aparelho_modelo: p.aparelho_modelo ?? '',
+        aparelho_numero_serie: p.aparelho_numero_serie ?? '', aparelho_acessorios: p.aparelho_acessorios ?? [],
         problema_descricao: p.problema_descricao ?? '',
         contacto_nome: p.contacto_nome ?? '', contacto_email: p.contacto_email ?? '', contacto_telefone: p.contacto_telefone ?? '',
         empresa: p.empresa ?? '', morada: p.morada_envio ?? p.morada_faturacao ?? '',
@@ -89,21 +93,36 @@ function NovoRegisto() {
                 {ESTADOS_PEDIDO.map(e => <option key={e.valor} value={e.valor}>{e.label}</option>)}
               </select>
             </Campo>
-            <Campo titulo={rep ? 'Equipamento *' : 'Peça / design *'}>
-              {rep
-                ? <input value={f.equipamento} onChange={set('equipamento')} style={input} placeholder="Ex.: Aspirador robot X200" required />
-                : <input value={f.design_nome} onChange={set('design_nome')} style={input} placeholder="Ex.: Suporte de telemóvel" required />}
-            </Campo>
+            {!rep && (
+              <Campo titulo="Peça / design *">
+                <input value={f.design_nome} onChange={set('design_nome')} style={input} placeholder="Ex.: Suporte de telemóvel" required />
+              </Campo>
+            )}
             <Campo titulo="Preço estimado (€)">
               <input type="number" step="0.01" min="0" value={f.preco_estimado} onChange={set('preco_estimado')} style={input} placeholder="opcional" />
             </Campo>
           </div>
-          <div style={{ marginTop: 16 }}>
-            <Campo titulo={rep ? 'Descrição do problema' : 'Descrição'}>
-              <textarea value={f.problema_descricao} onChange={set('problema_descricao')} rows={3} style={{ ...input, resize: 'vertical' }} />
-            </Campo>
-          </div>
+          {!rep && (
+            <div style={{ marginTop: 16 }}>
+              <Campo titulo="Descrição">
+                <textarea value={f.problema_descricao} onChange={set('problema_descricao')} rows={3} style={{ ...input, resize: 'vertical' }} />
+              </Campo>
+            </div>
+          )}
         </div>
+
+        {rep && (
+          <div style={card}>
+            <h3 style={{ margin: '0 0 16px', fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#8a96aa' }}>🔧 Aparelho</h3>
+            <CamposAparelho obrigatorio v={f} set={p => setF(x => ({ ...x, ...p }))} />
+            <div style={{ marginTop: 16 }}>
+              <Campo titulo="Apontamentos técnicos (só tu vês)">
+                <textarea value={f.apontamentos} onChange={set('apontamentos')} rows={3} style={{ ...input, resize: 'vertical' }}
+                  placeholder="Estado em que chegou, riscos, peças em falta…" />
+              </Campo>
+            </div>
+          </div>
+        )}
 
         <div style={card}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>

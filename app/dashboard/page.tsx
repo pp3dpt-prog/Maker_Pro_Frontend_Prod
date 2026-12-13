@@ -45,6 +45,10 @@ type Encomenda = {
 type PedidoReparacao = {
   id: string;
   equipamento: string | null;
+  aparelho_marca?: string | null;
+  aparelho_modelo?: string | null;
+  aparelho_numero_serie?: string | null;
+  aparelho_acessorios?: string[] | null;
   problema_descricao: string | null;
   estado: string;
   preco_estimado: number | null;
@@ -135,7 +139,7 @@ export default function Dashboard() {
 
         const { data: reparacoesData } = await supabase
           .from('prod_pedidos_orcamento')
-          .select('id, equipamento, problema_descricao, estado, preco_estimado, prazo_entrega_dias, created_at')
+          .select('id, equipamento, aparelho_marca, aparelho_modelo, aparelho_numero_serie, aparelho_acessorios, problema_descricao, estado, preco_estimado, prazo_entrega_dias, created_at')
           .eq('user_id', user_id)
           .eq('tipo_pedido', 'reparacao')
           .order('created_at', { ascending: false });
@@ -488,6 +492,15 @@ export default function Dashboard() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, gap: 12 }}>
                     <div>
                       <p style={{ margin: '0 0 4px', fontWeight: 700, fontSize: 16, color: '#f1f5f9' }}>{rep.equipamento || 'Equipamento'}</p>
+                      {(rep.aparelho_marca || rep.aparelho_modelo || rep.aparelho_numero_serie) && (
+                        <p style={{ margin: '0 0 4px', fontSize: 13, color: '#cbd5e1' }}>
+                          {[rep.aparelho_marca, rep.aparelho_modelo].filter(Boolean).join(' ')}
+                          {rep.aparelho_numero_serie && <span style={{ marginLeft: 8, fontFamily: 'monospace', fontSize: 12, color: '#8a96aa' }}>S/N {rep.aparelho_numero_serie}</span>}
+                        </p>
+                      )}
+                      {!!rep.aparelho_acessorios?.length && (
+                        <p style={{ margin: '0 0 4px', fontSize: 12, color: '#8a96aa' }}>Entregue com: {rep.aparelho_acessorios.join(', ')}</p>
+                      )}
                       <p style={{ margin: 0, fontSize: 12, color: '#8a96aa' }}>{new Date(rep.created_at).toLocaleString('pt-PT')}</p>
                     </div>
                     <span style={{ padding: '4px 12px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: `${badge.cor}22`, color: badge.cor }}>

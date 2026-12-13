@@ -8,6 +8,9 @@ type Contacto = { nome: string; email: string; telefone: string };
 
 interface Body {
   equipamento: string;
+  marca?: string;
+  modelo?: string;
+  numero_serie?: string;
   problema_descricao: string;
   contacto: Contacto;
   morada: string;
@@ -32,6 +35,8 @@ export async function POST(request: NextRequest) {
   }
 
   const { equipamento, problema_descricao, contacto, morada, notas } = body || ({} as Body);
+  const opc = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null);
+  const marca = opc(body?.marca), modelo = opc(body?.modelo), numeroSerie = opc(body?.numero_serie);
 
   if (!equipamento?.trim() || !problema_descricao?.trim() || !contacto?.nome || !contacto?.email || !contacto?.telefone) {
     return NextResponse.json({ error: 'Campos obrigatórios em falta.' }, { status: 400 });
@@ -62,6 +67,9 @@ export async function POST(request: NextRequest) {
           user_id: user.id,
           tipo_pedido: 'reparacao',
           equipamento: equipamento.trim(),
+          aparelho_marca: marca,
+          aparelho_modelo: modelo,
+          aparelho_numero_serie: numeroSerie,
           problema_descricao: problema_descricao.trim(),
           contacto_nome: contacto.nome,
           contacto_email: contacto.email,
@@ -105,7 +113,8 @@ export async function POST(request: NextRequest) {
           <p style="margin:0 0 20px;color:#64748b">ID: ${escapeHtml(pedidoId)}</p>
 
           <h3 style="margin:16px 0 8px">Equipamento</h3>
-          <p style="margin:0 0 8px"><strong>${escapeHtml(equipamento)}</strong></p>
+          <p style="margin:0 0 8px"><strong>${escapeHtml(equipamento)}</strong>${marca || modelo ? ` — ${escapeHtml([marca, modelo].filter(Boolean).join(' '))}` : ''}</p>
+          ${numeroSerie ? `<p style="margin:0 0 8px;color:#64748b">N.º de série: ${escapeHtml(numeroSerie)}</p>` : ''}
 
           <h3 style="margin:24px 0 8px">Descrição do problema</h3>
           <p style="margin:0;white-space:pre-wrap;line-height:1.6">${escapeHtml(problema_descricao)}</p>
