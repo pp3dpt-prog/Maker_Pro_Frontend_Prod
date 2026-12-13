@@ -7,6 +7,7 @@ import { confirmar, avisar } from '@/lib/admin/dialogo';
 import NotasPedido, { EstadoPedido } from '@/components/admin/pedidos/NotasPedido';
 import EnviarInquerito from '@/components/admin/inqueritos/EnviarInquerito';
 import AparelhoPedido from '@/components/admin/pedidos/AparelhoPedido';
+import ClientePedido from '@/components/admin/pedidos/ClientePedido';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -366,6 +367,9 @@ export default function AdminPedidoDetailPage() {
                 <AparelhoPedido pedido={pedido} onGuardado={fetchPedido} />
               </Section>
             )}
+            <Section title="👤 Cliente">
+              <ClientePedido pedido={pedido} onGuardado={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
+            </Section>
             {(pedido.tipo_pedido !== 'reparacao' || pedido.design_nome) && (
             <Section title="Peça">
               {pedido.imagem_url && (
@@ -421,11 +425,6 @@ export default function AdminPedidoDetailPage() {
               </Section>
             )}
 
-            <Section title="Contacto">
-              <Field label="Nome" value={pedido.contacto_nome} />
-              <Field label="Email" value={pedido.contacto_email} />
-              <Field label="Telefone" value={pedido.contacto_telefone} />
-            </Section>
 
             {pedido.tipo_pedido !== 'proposta' && (
               <Section title="Moradas">

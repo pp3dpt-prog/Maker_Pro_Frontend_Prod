@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
 
   // Conta do cliente: a do pedido de origem, senão a conta com o mesmo email (para aparecer no dashboard dele)
   let userId: string = origem?.user_id ?? '';
+  // Conta escolhida à mão no formulário (procurar cliente)
+  if (b.conta_id) {
+    const { data: perfil } = await admin.from('prod_perfis').select('id, role').eq('id', String(b.conta_id)).maybeSingle();
+    if (!perfil || perfil.role === 'admin') return NextResponse.json({ error: 'Conta de cliente não encontrada.' }, { status: 404 });
+    userId = perfil.id;
+  }
   if (!userId && email) {
     const { data: perfil } = await admin.from('prod_perfis').select('id').ilike('email', email).limit(1).maybeSingle();
     if (perfil?.id) userId = perfil.id;

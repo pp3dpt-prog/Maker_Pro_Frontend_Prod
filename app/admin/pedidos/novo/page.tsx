@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ESTADOS_PEDIDO } from '@/components/admin/pedidos/NotasPedido';
 import { avisar } from '@/lib/admin/dialogo';
 import { CamposAparelho } from '@/components/admin/pedidos/AparelhoPedido';
+import { ProcurarCliente, ContaAssociada, CamposContacto, type Conta, type Contacto } from '@/components/admin/pedidos/ClientePedido';
 
 const input: React.CSSProperties = {
   width: '100%', background: '#080c10', border: '1px solid #1e293b', borderRadius: 8,
@@ -29,6 +30,14 @@ function NovoRegisto() {
     aparelho_marca: '', aparelho_modelo: '', aparelho_numero_serie: '', aparelho_acessorios: [] as string[], apontamentos: '',
   });
   const [origemNome, setOrigemNome] = useState('');
+  const [conta, setConta] = useState<Conta | null>(null);
+  const contacto: Contacto = { nome: f.contacto_nome, email: f.contacto_email, telefone: f.contacto_telefone, empresa: f.empresa, morada: f.morada };
+  const setContacto = (p: Partial<Contacto>) => setF(x => ({
+    ...x,
+    ...(p.nome !== undefined ? { contacto_nome: p.nome } : {}), ...(p.email !== undefined ? { contacto_email: p.email } : {}),
+    ...(p.telefone !== undefined ? { contacto_telefone: p.telefone } : {}), ...(p.empresa !== undefined ? { empresa: p.empresa } : {}),
+    ...(p.morada !== undefined ? { morada: p.morada } : {}),
+  }));
   const [aGuardar, setAGuardar] = useState(false);
   const [erro, setErro] = useState('');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF(p => ({ ...p, [k]: e.target.value }));
@@ -36,6 +45,7 @@ function NovoRegisto() {
   // A partir de um pedido: preenche com os dados do cliente e da peça/equipamento
   useEffect(() => {
     if (!de) return;
+    fetch(`/api/admin/pedido/${de}/cliente`).then(r => r.ok ? r.json() : null).then(j => { if (j?.conta) setConta(j.conta); });
     fetch(`/api/admin/pedido/${de}`).then(r => r.ok ? r.json() : null).then(j => {
       const p = j?.pedido;
       if (!p) return;
@@ -59,7 +69,7 @@ function NovoRegisto() {
     setErro(''); setAGuardar(true);
     const res = await fetch('/api/admin/pedidos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...f, origem_id: de || undefined }),
+      body: JSON.stringify({ ...f, origem_id: de || undefined, conta_id: conta?.id }),
     });
     const j = await res.json().catch(() => ({}));
     setAGuardar(false);
@@ -125,14 +135,13 @@ function NovoRegisto() {
         )}
 
         <div style={card}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <Campo titulo="Nome do cliente *"><input value={f.contacto_nome} onChange={set('contacto_nome')} style={input} required /></Campo>
-            <Campo titulo="Empresa"><input value={f.empresa} onChange={set('empresa')} style={input} /></Campo>
-            <Campo titulo="Email"><input type="email" value={f.contacto_email} onChange={set('contacto_email')} style={input} placeholder="para enviar notas ao cliente" /></Campo>
-            <Campo titulo="Telefone"><input value={f.contacto_telefone} onChange={set('contacto_telefone')} style={input} /></Campo>
-          </div>
-          <div style={{ marginTop: 16 }}>
-            <Campo titulo="Morada"><input value={f.morada} onChange={set('morada')} style={input} /></Campo>
+          <h3 style={{ margin: '0 0 16px', fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#8a96aa' }}>👤 Cliente</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <ProcurarCliente
+              onConta={c => { setConta(c); setContacto({ nome: f.contacto_nome || c.nome || c.email, email: c.email || f.contacto_email }); }}
+              onContacto={c => setContacto(c)} />
+            <ContaAssociada conta={conta} onRemover={() => setConta(null)} />
+            <CamposContacto v={contacto} set={setContacto} />
           </div>
           <div style={{ marginTop: 16 }}>
             <Campo titulo="Notas"><textarea value={f.notas} onChange={set('notas')} rows={3} style={{ ...input, resize: 'vertical' }} /></Campo>
