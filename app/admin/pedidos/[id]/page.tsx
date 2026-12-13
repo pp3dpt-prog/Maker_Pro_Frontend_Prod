@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { confirmar, avisar } from '@/lib/admin/dialogo';
 import NotasPedido, { EstadoPedido } from '@/components/admin/pedidos/NotasPedido';
 import EnviarInquerito from '@/components/admin/inqueritos/EnviarInquerito';
+import AparelhoPedido from '@/components/admin/pedidos/AparelhoPedido';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,10 @@ interface Pedido {
   design_id: string | null;
   design_nome: string | null;
   equipamento: string | null;
+  aparelho_marca: string | null;
+  aparelho_modelo: string | null;
+  aparelho_numero_serie: string | null;
+  aparelho_acessorios: string[] | null;
   problema_descricao: string | null;
   familia: string | null;
   params: Record<string, unknown>;
@@ -302,6 +307,12 @@ export default function AdminPedidoDetailPage() {
           <div>
             <Link href="/admin/pedidos" style={{ color: '#8a96aa', fontSize: 13, textDecoration: 'none' }}>← Todos os pedidos</Link>
             <h1 style={{ margin: '8px 0 4px', fontSize: 26, fontWeight: 800, letterSpacing: '-0.5px' }}>{pedido.design_nome ?? pedido.equipamento ?? 'Pedido'}</h1>
+            {(pedido.aparelho_marca || pedido.aparelho_modelo || pedido.aparelho_numero_serie) && (
+              <p style={{ margin: '0 0 6px', fontSize: 14, color: '#cbd5e1' }}>
+                {[pedido.aparelho_marca, pedido.aparelho_modelo].filter(Boolean).join(' ')}
+                {pedido.aparelho_numero_serie && <span style={{ marginLeft: 10, fontFamily: 'monospace', fontSize: 12, color: '#8a96aa' }}>S/N {pedido.aparelho_numero_serie}</span>}
+              </p>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#8a96aa' }}>{pedido.id.slice(0, 8).toUpperCase()}</span>
               <span style={{
@@ -351,13 +362,11 @@ export default function AdminPedidoDetailPage() {
               <NotasPedido pedidoId={pedido.id} emailCliente={pedido.contacto_email} atualizar={versaoNotas} />
             </Section>
             {pedido.tipo_pedido === 'reparacao' && (
-              <Section title="Reparação">
-                <Field label="Equipamento" value={pedido.equipamento} />
-                <Field label="Descrição do problema" value={pedido.problema_descricao} />
-                <Field label="Notas" value={pedido.notas} />
+              <Section title="🔧 Aparelho">
+                <AparelhoPedido pedido={pedido} onGuardado={fetchPedido} />
               </Section>
             )}
-            {(
+            {(pedido.tipo_pedido !== 'reparacao' || pedido.design_nome) && (
             <Section title="Peça">
               {pedido.imagem_url && (
                 <img
