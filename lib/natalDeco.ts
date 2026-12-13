@@ -416,14 +416,17 @@ function arvoreNomes(p: Record<string, any>, font: Font | null): Parte[] {
 }
 
 // ── Bola de Natal de enroscar com nome (bola_natal.scad) ──
-// Montada (bola completa) ou cada peça como sai na mesa. A rosca aparece como anéis (só visual);
+// Mostra-se montada, com as cores escolhidas (cor_cima, cor_nome, cor_baixo, cor_anel — as partes do
+// 3MF multicor). A rosca aparece como anéis (só visual);
 // o nome é projetado de frente (−y) na casca, como o intersection() do .scad.
 function bolaNatal(p: Record<string, any>, font: Font | null): Parte[] {
   const D = cl(num(p.diametro, 80), 50, 120), w = cl(num(p.parede, 1.6), 1.2, 3), rel = cl(num(p.relevo_nome, 1), 0.6, 2);
-  const fg = cl(num(p.folga_rosca, 0.35), 0.2, 0.6), arg = sim(p.argola, true), pecas = str(p.pecas, 'Bola completa (3 peças)');
+  const fg = cl(num(p.folga_rosca, 0.35), 0.2, 0.6), arg = sim(p.argola, true);
+  const hex = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
+  const COR_CIMA = hex(p.cor_cima, '#B91C1C'), COR_NOME = hex(p.cor_nome, '#E0A526');
+  const COR_BAIXO = hex(p.cor_baixo, '#B91C1C'), COR_ANEL = hex(p.cor_anel, '#FFFFFF');
   const nome = typeof p.nome === 'string' ? p.nome : 'Maria';
   const R = D / 2, r = R - w, P = 2.5, HD = 0.52 * P, rT = r - 2 - fg, hb = 8, Hr = 2 * hb - 0.8, rI = rT - HD - 1.6, k = D / 100;
-  const COR = '#C62828', OURO = '#E0B341';
   const lathe = (pts: [number, number][], n = 96) =>
     new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(Math.max(0, x), y)), n).rotateX(Math.PI / 2);
   // dente (só visual): anéis com o perfil do filete, de z0 a z1, a partir do raio base com profundidade HD (sinal s)
@@ -466,20 +469,18 @@ function bolaNatal(p: Record<string, any>, font: Font | null): Parte[] {
     return [tampa, anel];
   };
   const cima = (): Parte[] => {
-    const out: Parte[] = metade().map((geo) => ({ geo, cor: COR }));
-    const n = nomeGeo(); if (n) out.push({ geo: n, cor: OURO });
-    if (arg) for (const geo of argola()) out.push({ geo, cor: OURO });
+    const out: Parte[] = metade().map((geo) => ({ geo, cor: COR_CIMA }));
+    const n = nomeGeo(); if (n) out.push({ geo: n, cor: COR_NOME });
+    if (arg) for (const geo of argola()) out.push({ geo, cor: COR_CIMA });
     return out;
   };
   const rosca = () => lathe([[rI, 0], [rT - HD - 0.3, 0], ...dentes(rT - HD, 1, 1, Hr - 1), [rT - HD - 0.3, Hr], [rI, Hr], [rI, 0]], 96);
 
-  if (pecas === 'Só a metade de cima') return cima();
-  if (pecas === 'Só a metade de baixo') return metade().map((geo) => ({ geo, cor: COR }));
-  if (pecas === 'Só a rosca') return [{ geo: rosca(), cor: '#F5F5F4' }];
-  // bola montada: equador em z = R; a metade de baixo é a de cima virada (roda 180° em x)
+  // bola montada: equador em z = R; a metade de baixo é a de cima virada (roda 180° em x). O anel
+  // fica escondido dentro da bola: mostra-se ao lado, para se ver a cor.
   const out: Parte[] = cima().map(({ geo, cor }) => ({ geo: geo.translate(0, 0, R), cor }));
-  for (const geo of metade()) out.push({ geo: geo.rotateX(Math.PI).translate(0, 0, R), cor: COR });
-  out.push({ geo: rosca().translate(0, 0, R - Hr / 2), cor: '#F5F5F4' });
+  for (const geo of metade()) out.push({ geo: geo.rotateX(Math.PI).translate(0, 0, R), cor: COR_BAIXO });
+  out.push({ geo: rosca().translate(R + 8 + rT, 0, 0), cor: COR_ANEL });
   return out;
 }
 
