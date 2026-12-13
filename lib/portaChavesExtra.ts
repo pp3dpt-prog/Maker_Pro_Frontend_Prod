@@ -89,10 +89,12 @@ function textoCentro(font: Font, txt: string, size: number): Path[] {
 }
 
 // "Fundo todo fechado" (buracos_base): a base tapa os buracos do meio da silhueta — como _fechado(),
-// imagem_cheia2d() e texto_cheio2d() nos .scad: cada caminho da imagem preenchido à parte (fica só o
-// que tem área positiva, as voltas exteriores) e cada linha de texto fechada com +t/−t (t = 0,25 × tamanho)
+// imagem_cheia2d() e texto_cheio2d() nos .scad: a imagem fechada com a margem (R = margem + 1,5) e sem
+// buracos, incluindo os que se formam entre partes soltas (no servidor: lib/baseFechada.js →
+// img_base_pts), e cada linha de texto fechada com +t/−t (t = 0,25 × tamanho)
 const fechadoBase = (p: Record<string, any>) => str(p.buracos_base, 'Seguir o contorno (com buracos)') === 'Fundo todo fechado';
 const preencher = (reg: Path[]) => uniao(reg.filter((q) => ClipperLib.Clipper.Area(q) > 0));
+const imagemCheia = (reg: Path[], R: number) => (reg.length ? preencher(offset(offset(reg, R), -R)) : []);
 const textoCheio = (reg: Path[], size: number) => (reg.length ? offset(offset(reg, 0.25 * size), -0.25 * size) : []);
 
 // Imagem / texto "Em relevo" ou "À face" (embutidos na base) — como ZI0 / ZI1 / ZT1 nos .scad
@@ -159,7 +161,7 @@ export function construirImagemTexto(p: Record<string, any>, font: Font | null, 
   const conteudo = uniao([...sil, ...area]);
   // silhueta que dá forma à base (com ou sem os buracos do meio)
   const cheios = uniao(linhas.map((l) => textoCheio(l.reg, l.size)).flat());
-  const silBase = fechadoBase(p) ? uniao([...preencher(sil), ...(cont ? offset(cheios, lc) : cheios)]) : conteudo;
+  const silBase = fechadoBase(p) ? uniao([...imagemCheia(sil, marg + 1.5), ...(cont ? offset(cheios, lc) : cheios)]) : conteudo;
   const formas: Path[] = semCont ? silBase : offset(offset(silBase, marg + 1.5), -1.5);
   if (semCont) { /* só a silhueta */ }
   else if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
@@ -280,7 +282,7 @@ function face(p: Record<string, any>, font: Font | null, img: ImagemPCIT, verso:
   const fundo = Math.min(ymin, ...linhas.map((l) => (l.ativo ? l.ty - l.size * 0.75 - (cont ? lc : 0) : 1e6)));
   const ativa = !verso || tem || linhas.some((l) => l.ativo);
   const cheios = uniao(linhas.map((l) => textoCheio(l.reg, l.size)).flat());
-  const silBase = fechadoBase(p) ? uniao([...preencher(sil), ...(cont ? offset(cheios, lc) : cheios)]) : uniao([...sil, ...area]);
+  const silBase = fechadoBase(p) ? uniao([...imagemCheia(sil, lim(num(p.margem, 2.5), 0.8, 8) + 1.5), ...(cont ? offset(cheios, lc) : cheios)]) : uniao([...sil, ...area]);
   return { ativa, sil, cores: img?.cores ?? [], multi, xmin, xmax, ymin, ymax, linhas, textos, area, contorno, topo, fundo, silBase };
 }
 const espelhar = (reg: Path[]) => transformar(reg, (x, y) => [-x, y]);
