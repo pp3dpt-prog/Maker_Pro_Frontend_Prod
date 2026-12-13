@@ -88,6 +88,13 @@ function textoCentro(font: Font, txt: string, size: number): Path[] {
   return ClipperLib.Clipper.SimplifyPolygons(paths, ClipperLib.PolyFillType.pftNonZero);
 }
 
+// "Fundo todo fechado" (buracos_base): a base tapa os buracos do meio da silhueta — como _fechado(),
+// imagem_cheia2d() e texto_cheio2d() nos .scad: cada caminho da imagem preenchido à parte (fica só o
+// que tem área positiva, as voltas exteriores) e cada linha de texto fechada com +t/−t (t = 0,25 × tamanho)
+const fechadoBase = (p: Record<string, any>) => str(p.buracos_base, 'Seguir o contorno (com buracos)') === 'Fundo todo fechado';
+const preencher = (reg: Path[]) => uniao(reg.filter((q) => ClipperLib.Clipper.Area(q) > 0));
+const textoCheio = (reg: Path[], size: number) => (reg.length ? offset(offset(reg, 0.25 * size), -0.25 * size) : []);
+
 // Imagem / texto "Em relevo" ou "À face" (embutidos na base) — como ZI0 / ZI1 / ZT1 nos .scad
 function alturas(p: Record<string, any>, eb: number, ri: number, rt: number) {
   const imgRel = str(p.relevo_imagem_modo, 'Em relevo') !== 'À face';
@@ -150,7 +157,10 @@ export function construirImagemTexto(p: Record<string, any>, font: Font | null, 
   const w = xmax - xmin + 2 * marg, h = topo - fundo, ym = (topo + fundo) / 2;
 
   const conteudo = uniao([...sil, ...area]);
-  const formas: Path[] = semCont ? conteudo : offset(offset(conteudo, marg + 1.5), -1.5);
+  // silhueta que dá forma à base (com ou sem os buracos do meio)
+  const cheios = uniao(linhas.map((l) => textoCheio(l.reg, l.size)).flat());
+  const silBase = fechadoBase(p) ? uniao([...preencher(sil), ...(cont ? offset(cheios, lc) : cheios)]) : conteudo;
+  const formas: Path[] = semCont ? silBase : offset(offset(silBase, marg + 1.5), -1.5);
   if (semCont) { /* só a silhueta */ }
   else if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
   else if (forma === 'Círculo') formas.push(circulo(cx, ym, Math.max(w, h, 0.9 * Math.hypot(w, h)) / 2, 96));
@@ -241,6 +251,7 @@ type Face = {
   xmin: number; xmax: number; ymin: number; ymax: number;
   linhas: { ativo: boolean; ty: number; size: number; reg: Path[] }[];
   textos: Path[]; area: Path[]; contorno: Path[]; topo: number; fundo: number;
+  silBase: Path[];   // silhueta que dá forma à base (sem os buracos do meio com "Fundo todo fechado")
 };
 function face(p: Record<string, any>, font: Font | null, img: ImagemPCIT, verso: boolean): Face {
   const cont = str(p.contorno_texto, 'Sem contorno') === 'Com contorno', lc = lim(num(p.largura_contorno, 0.8), 0.4, 2);
@@ -268,7 +279,9 @@ function face(p: Record<string, any>, font: Font | null, img: ImagemPCIT, verso:
   const topo = Math.max(ymax, ...linhas.map((l) => (l.ativo ? l.ty + l.size * 0.75 + (cont ? lc : 0) : -1e6)));
   const fundo = Math.min(ymin, ...linhas.map((l) => (l.ativo ? l.ty - l.size * 0.75 - (cont ? lc : 0) : 1e6)));
   const ativa = !verso || tem || linhas.some((l) => l.ativo);
-  return { ativa, sil, cores: img?.cores ?? [], multi, xmin, xmax, ymin, ymax, linhas, textos, area, contorno, topo, fundo };
+  const cheios = uniao(linhas.map((l) => textoCheio(l.reg, l.size)).flat());
+  const silBase = fechadoBase(p) ? uniao([...preencher(sil), ...(cont ? offset(cheios, lc) : cheios)]) : uniao([...sil, ...area]);
+  return { ativa, sil, cores: img?.cores ?? [], multi, xmin, xmax, ymin, ymax, linhas, textos, area, contorno, topo, fundo, silBase };
 }
 const espelhar = (reg: Path[]) => transformar(reg, (x, y) => [-x, y]);
 
@@ -287,7 +300,7 @@ export function construirFrenteVerso(p: Record<string, any>, font: Font | null, 
   const fundo = (V.ativa ? Math.min(F.fundo, V.fundo) : F.fundo) - marg;
   const w = xmax - xmin + 2 * marg, h = topo - fundo, ym = (topo + fundo) / 2;
 
-  const formas: Path[] = offset(offset(uniao([...F.sil, ...F.area, ...espelhar([...V.sil, ...V.area])]), marg + 1.5), -1.5);
+  const formas: Path[] = offset(offset(uniao([...F.silBase, ...espelhar(V.silBase)]), marg + 1.5), -1.5);
   if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
   else if (forma === 'Círculo') formas.push(circulo(cx, ym, Math.max(w, h, 0.9 * Math.hypot(w, h)) / 2, 96));
   const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + 0.8;

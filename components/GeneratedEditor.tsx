@@ -64,7 +64,7 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
   // Oculta parâmetros condicionais (visible_when no schema)
   // Ex: { "visible_when": { "num_cores": { "min": 2 } } }
   //     { "visible_when": { "impressao": { "ne": "Sem AMS (troca de cor manual)" } } }
-  // eq/ne com texto comparam o valor como texto (para selects).
+  // eq/ne com texto comparam o valor como texto (para selects); in: [lista] — o valor é um deles.
   const paramVisivel = ([, def]: [string, any]): boolean => {
     const cond = def.ui?.visible_when;
     if (!cond) return true;
@@ -76,6 +76,7 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
       if (typeof constraint.eq === 'string') { if (String(bruto ?? '') !== constraint.eq) return false; }
       else if (constraint.eq !== undefined && val !== constraint.eq) return false;
       if (constraint.ne !== undefined && String(bruto ?? '') === String(constraint.ne)) return false;
+      if (Array.isArray(constraint.in) && !constraint.in.map(String).includes(String(bruto ?? ''))) return false;
       return true;
     });
   };
