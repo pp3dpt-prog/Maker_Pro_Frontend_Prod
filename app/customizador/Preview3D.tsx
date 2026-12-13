@@ -23,7 +23,7 @@ import { construirDecoracao, isDecoracao, modeloDecoracao, COR_DECORACAO } from 
 import { construirArvoreNatal, isArvoreNatal } from '@/lib/arvoresNatal';
 import { construirEnfeite, isEnfeiteNatal, temNome, coresEnfeite } from '@/lib/enfeitesNatal';
 import { planificacao, dobrar, medidasCaixa, isCaixaDobravel } from '@/lib/caixaDobravel';
-import { construirNatalDeco, isNatalDeco, modeloNatalDeco } from '@/lib/natalDeco';
+import { construirNatalDeco, isNatalDeco, modeloNatalDeco, NATAL_COM_TEXTO } from '@/lib/natalDeco';
 import { construirPortaChaves, construirEnchimentosPC, isPortaChavesSuporte, ZONAS_PC, usaTexto, imagemZona as imagemZonaPC, larguraImagemZona as larguraImagemZonaPC, numCoresZona } from '@/lib/portaChavesSuporte';
 import { construirMarcadorExtra, construirMarcadorFoto, modeloMarcadorExtra, temNomesMarcadorExtra, FONTE_OMISSAO, COR_OMISSAO, PALETA_CORES_IMAGEM, imagemCorpoFoto, larguraImagemFoto, numCoresCorpoFoto } from '@/lib/marcadoresCopoExtra';
 import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, numCoresEnfeite } from '@/lib/marcadoresCopo';
@@ -1073,9 +1073,10 @@ function DecoracaoPreview({ params }: { params: Record<string, any> }) {
 
 // ── Decoração de Natal (rena, anjo, gorro, casinha, cena com luz, silhueta, árvore com nomes) ──
 // Ver lib/natalDeco.ts. Peças com z para cima (como no .scad) → roda -90° em X. A fonte só se
-// carrega para a árvore com nomes.
+// carrega para os modelos com texto (árvore com nomes, bola de Natal).
 function NatalDecoPreview({ params }: { params: Record<string, any> }) {
-  const comTexto = modeloNatalDeco(params) === 'arvore_nomes';
+  const m = modeloNatalDeco(params);
+  const comTexto = !!m && NATAL_COM_TEXTO.includes(m);
   const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Luckiest Guy')] ?? ETIQUETA_FONT_MAP['Luckiest Guy'];
   const [font, setFont] = useState<Font | null>(null);
   useEffect(() => {
@@ -1089,7 +1090,7 @@ function NatalDecoPreview({ params }: { params: Record<string, any> }) {
   const grupo = useMemo(() => {
     const g = new THREE.Group();
     for (const { geo, cor } of construirNatalDeco(params, fontPronta)) {
-      g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cor, metalness: 0.1, roughness: 0.5 })));
+      g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cor, metalness: 0.1, roughness: 0.5, side: THREE.DoubleSide })));
     }
     g.rotation.x = -Math.PI / 2;
     return g;
