@@ -175,7 +175,8 @@ export function construirImagemTexto(p: Record<string, any>, font: Font | null, 
     if (xs.length) xF = (Math.min(...xs) + Math.max(...xs)) / 2;
   }
   const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + (semCont ? 0.3 : 0.8);
-  const ab = semCont ? 1.2 : rAba, yAb = topo - marg - (semCont ? 2 : 1);
+  // com "Fundo todo fechado" a aba desce até ao meio da base (tapa o espaço entre a aba e o topo da imagem) — _y_aba() no .scad
+  const ab = semCont ? 1.2 : rAba, yAb0 = topo - marg - (semCont ? 2 : 1), yAb = fechadoBase(p) ? Math.min(yAb0, ym) : yAb0;
   const aba = argola ? [hull(circ(xF, yFuro, rAba), [[xF - ab, yAb], [xF + ab, yAb]])] : [];
   const furo2d = argola ? [circulo(xF, yFuro, furo / 2, 40)] : [];
   const base2d = diferenca(uniao([...formas, ...aba]), furo2d);
@@ -306,7 +307,8 @@ export function construirFrenteVerso(p: Record<string, any>, font: Font | null, 
   if (forma === 'Retângulo arredondado') formas.push(...offset([ret(cx - Math.max(1, w - 6) / 2, ym - Math.max(1, h - 6) / 2, Math.max(1, w - 6), Math.max(1, h - 6))], 3));
   else if (forma === 'Círculo') formas.push(circulo(cx, ym, Math.max(w, h, 0.9 * Math.hypot(w, h)) / 2, 96));
   const rAba = furo / 2 + 2.2, yFuro = topo + furo / 2 + 0.8;
-  const aba = argola ? [hull(circ(cx, yFuro, rAba), [[cx - rAba, topo - marg - 1], [cx + rAba, topo - marg - 1]])] : [];
+  const yAb = fechadoBase(p) ? Math.min(topo - marg - 1, ym) : topo - marg - 1;   // _y_aba() no .scad
+  const aba = argola ? [hull(circ(cx, yFuro, rAba), [[cx - rAba, yAb], [cx + rAba, yAb]])] : [];
   const furo2d = argola ? [circulo(cx, yFuro, furo / 2, 40)] : [];
   const base2d = diferenca(uniao([...formas, ...aba]), furo2d);
 
