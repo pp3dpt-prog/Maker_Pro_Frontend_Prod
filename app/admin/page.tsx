@@ -94,7 +94,7 @@ export default function AdminDashboard() {
   const [cupons, setCupons] = useState<Cupom[]>([]);
   const [tickets, setTickets] = useState<TicketSuporte[]>([]);
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
-  const [stats, setStats] = useState({ users: 0, tickets: 0, pedidosPendentes: 0, parceriasPendentes: 0, feedbackPendentes: 0, faturasPendentes: 0 });
+  const [stats, setStats] = useState({ users: 0, tickets: 0, pedidosPendentes: 0, parceriasPendentes: 0, feedbackPendentes: 0, faturasPendentes: 0, fornecedoresSeguir: 0 });
   const [faturas, setFaturas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -119,7 +119,7 @@ export default function AdminDashboard() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [{ data: cData }, { data: tData }, { data: cpData }, { count: uCount }, { count: tOpenCount }, { count: pedidosCount }, { count: parceriasCount }, { count: feedbackCount }, { data: faturasData, count: faturasCount }] = await Promise.all([
+      const [{ data: cData }, { data: tData }, { data: cpData }, { count: uCount }, { count: tOpenCount }, { count: pedidosCount }, { count: parceriasCount }, { count: feedbackCount }, { data: faturasData, count: faturasCount }, { count: fornCount }] = await Promise.all([
         supabase.from('prod_cupons').select('*').order('created_at', { ascending: false }),
         supabase.from('prod_tickets_suporte').select('*').order('created_at', { ascending: false }),
         supabase.from('prod_campanhas').select('*').order('created_at', { ascending: false }),
@@ -133,12 +133,14 @@ export default function AdminDashboard() {
           .eq('fatura_emitida', false)
           .or('ifthenpay_order_id.is.null,ifthenpay_pago.eq.true')
           .order('created_at', { ascending: false }),
+        supabase.from('prod_fornecedores').select('id', { count: 'exact', head: true })
+          .eq('ativo', true).lte('proximo_seguimento', new Date().toISOString().slice(0, 10)),
       ]);
       setCupons(cData || []);
       setTickets(tData || []);
       setCampanhas(cpData || []);
       setFaturas(faturasData || []);
-      setStats({ users: uCount || 0, tickets: tOpenCount || 0, pedidosPendentes: pedidosCount || 0, parceriasPendentes: parceriasCount || 0, feedbackPendentes: feedbackCount || 0, faturasPendentes: faturasCount || 0 });
+      setStats({ users: uCount || 0, tickets: tOpenCount || 0, pedidosPendentes: pedidosCount || 0, parceriasPendentes: parceriasCount || 0, feedbackPendentes: feedbackCount || 0, faturasPendentes: faturasCount || 0, fornecedoresSeguir: fornCount || 0 });
     } catch (err) {
       console.error('Erro ao carregar dados admin:', err);
     } finally {
@@ -406,6 +408,24 @@ export default function AdminDashboard() {
           onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
         >
           <span>🏷️ Revendedores — condições, códigos e ficheiros</span>
+        </Link>
+
+        <Link
+          href="/admin/fornecedores"
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '10px 14px', borderRadius: 10, fontSize: 13, fontWeight: 600,
+            color: '#94a3b8', textDecoration: 'none', transition: 'background 0.15s',
+          }}
+          onMouseEnter={e => (e.currentTarget.style.background = '#1e293b')}
+          onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+        >
+          <span>🚚 Fornecedores</span>
+          {stats.fornecedoresSeguir > 0 && (
+            <span title="Seguimentos em atraso" style={{ background: '#f87171', color: '#000', fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 20 }}>
+              {stats.fornecedoresSeguir}
+            </span>
+          )}
         </Link>
 
         <Link

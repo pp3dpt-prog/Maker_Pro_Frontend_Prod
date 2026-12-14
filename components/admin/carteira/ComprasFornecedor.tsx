@@ -34,6 +34,11 @@ export default function ComprasFornecedor({ artigos, onChange }: { artigos: Arti
   const [filtro, setFiltro] = useState<'abertas' | 'todas'>('abertas');
   const [aberta, setAberta] = useState<string | null>(null);
   const [nova, setNova] = useState(false);
+  const [base, setBase] = useState<string[]>([]);
+  useEffect(() => {
+    supabase.from('prod_fornecedores').select('nome').eq('ativo', true).order('nome')
+      .then(({ data }) => setBase((data ?? []).map((f: { nome: string }) => f.nome)));
+  }, []);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from('prod_inv_encomendas')
@@ -62,7 +67,7 @@ export default function ComprasFornecedor({ artigos, onChange }: { artigos: Arti
       </div>
 
       {erro && <p style={{ color: '#f87171', fontSize: 13 }}>Erro: {erro}</p>}
-      {nova && <FormEncomenda artigos={artigos} fornecedores={[...new Set([...artigos.map(a => a.fornecedor), ...lista.map(e => e.fornecedor)].filter(Boolean) as string[])]} onDone={() => { setNova(false); recarregar(); }} />}
+      {nova && <FormEncomenda artigos={artigos} fornecedores={[...new Set([...base, ...artigos.map(a => a.fornecedor), ...lista.map(e => e.fornecedor)].filter(Boolean) as string[])]} onDone={() => { setNova(false); recarregar(); }} />}
 
       {vis.length === 0 ? (
         <div style={{ ...s.card, color: '#8a96aa', fontSize: 14 }}>
