@@ -189,6 +189,11 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [fornecedores, setFornecedores] = useState<string[]>([]);
+  useEffect(() => {
+    supabase.from('prod_fornecedores').select('nome').eq('ativo', true).order('nome')
+      .then(({ data }) => setFornecedores((data ?? []).map((x: { nome: string }) => x.nome)));
+  }, []);
   const set = (k: keyof typeof f, v: any) => setF(x => ({ ...x, [k]: v }));
 
   async function guardar() {
@@ -269,7 +274,10 @@ function FormArtigo({ artigo, onDone }: { artigo?: Artigo; onDone: () => void })
       {c(`Mínimo (${f.unidade})`, inp('stock_minimo', 'ex.: 500', 'decimal'), 120)}
       {c(`Avisar a partir de`, inp('stock_aviso', 'vazio = 1,5 × mín.', 'decimal'), 150)}
       {c(`Encomendar de cada vez`, inp('qtd_encomenda', 'ex.: 3000', 'decimal'), 160)}
-      {c('Fornecedor', inp('fornecedor'), 150)}
+      {c('Fornecedor', <>
+        <input list="fornecedores-artigo" value={f.fornecedor} onChange={e => set('fornecedor', e.target.value)} style={s.input} />
+        <datalist id="fornecedores-artigo">{fornecedores.map(x => <option key={x} value={x} />)}</datalist>
+      </>, 150)}
       {c('Link de compra', inp('link_compra', 'https://…'), 220)}
       {c((f.na_loja ? 'PVP' : 'Preço de venda') + ' (€/' + f.unidade + ')', inp('preco_venda', '', 'decimal'), 150)}
       {!artigo && c(`Stock que já tens (${f.unidade})`, inp('stock_inicial', '', 'decimal'), 170)}
