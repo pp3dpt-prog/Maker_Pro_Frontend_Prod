@@ -23,6 +23,7 @@ export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: 
 
   const [loading, setLoading] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const [referencia, setReferencia] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -61,6 +62,8 @@ export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: 
         const data = await res.json().catch(() => ({}));
         throw new Error(data?.error || 'Erro ao enviar pedido.');
       }
+      const okData = await res.json().catch(() => ({}));
+      setReferencia(typeof okData?.referencia === 'string' ? okData.referencia : null);
 
       setEnviado(true);
     } catch (err: any) {
@@ -113,7 +116,7 @@ export default function PedidoReparacaoModal({ isOpen, onClose, defaultEmail }: 
             </div>
             <h3 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 800 }}>Pedido enviado!</h3>
             <p style={{ margin: '0 0 24px', color: '#94a3b8', fontSize: 14, lineHeight: 1.6 }}>
-              Recebemos o teu pedido de reparação. Vamos analisar e responder em <strong style={{ color: '#f1f5f9' }}>{email}</strong> com o orçamento. Podes acompanhar o estado no teu <strong style={{ color: '#f1f5f9' }}>painel</strong>.
+              Recebemos o teu pedido de reparação{referencia && <> com a referência <strong style={{ color: '#f1f5f9' }}>{referencia}</strong></>}. Vamos analisar e responder em <strong style={{ color: '#f1f5f9' }}>{email}</strong> com o orçamento. Podes acompanhar o estado no teu <strong style={{ color: '#f1f5f9' }}>painel</strong>.
             </p>
             <button onClick={onClose} style={{ padding: '12px 28px', borderRadius: 10, background: '#2563eb', color: 'white', border: 'none', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
               Fechar

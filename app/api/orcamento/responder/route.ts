@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   // 1. Fetch order by token
   const { data: pedido, error: fetchError } = await admin
     .from('prod_pedidos_orcamento')
-    .select('id, contacto_nome, contacto_email, contacto_telefone, design_nome, equipamento, tipo_pedido, preco_estimado, estado, token_expira_em')
+    .select('id, referencia, contacto_nome, contacto_email, contacto_telefone, design_nome, equipamento, tipo_pedido, preco_estimado, estado, token_expira_em')
     .eq('token_resposta', token)
     .maybeSingle();
 
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
       await resend.emails.send({
         from: fromEmail,
         to: adminEmail,
-        subject: `Cliente ${acao} o orçamento — ${pedido.design_nome}`,
+        subject: `Cliente ${acao} o orçamento ${pedido.referencia ?? ''} — ${pedido.design_nome || pedido.equipamento || ''}`,
         html: `
           <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a">
             <h2 style="margin:0 0 16px">Resposta ao orçamento</h2>

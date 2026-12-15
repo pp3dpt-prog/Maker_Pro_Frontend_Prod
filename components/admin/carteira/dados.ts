@@ -42,12 +42,13 @@ export interface Artigo {
   vendido_qtd: number; vendido_cents: number; uso_proprio_qtd: number; producao_qtd: number; perda_qtd: number;
   custo_manual_cents: number | null; custo_compras_cents: number | null;
   venda_direta: boolean; venda_indireta: boolean; produto_id: string | null;
+  reparacao_qtd: number; custo_ultima_compra_cents: number | null;
 }
 
 export interface Movimento {
   id: string; artigo_id: string; data: string; tipo: string; quantidade: number; valor_cents: number | null;
   entidade: string | null; pago: boolean; fatura_estado: FaturaEstado; fatura_numero: string | null; notas: string | null;
-  encomenda_id: string | null;
+  encomenda_id: string | null; pedido_id: string | null;
 }
 
 export const ESTADOS_LOJA_PAGOS = ['pago', 'enviado', 'entregue'];
@@ -55,10 +56,32 @@ export const ESTADOS_ORC_FATURAVEIS = ['aceite', 'em_producao', 'enviado', 'conc
 
 export const TIPO_MOV_LABEL: Record<string, string> = {
   compra: '🛒 Compra', venda: '💶 Venda', uso_proprio: '🙋 Uso próprio',
-  producao: '🖨️ Produção', perda: '🗑️ Perda / oferta', ajuste: '⚖️ Ajuste',
+  producao: '🖨️ Produção', reparacao: '🔧 Usado em reparação', perda: '🗑️ Perda / oferta', ajuste: '⚖️ Ajuste',
 };
 
-export const CATEGORIAS_ARTIGO = ['filamento', 'tinta', 'material', 'embalagem', 'ferramenta', 'produto', 'outro'];
+export const CATEGORIAS_ARTIGO = ['filamento', 'peca_reparacao', 'consumivel', 'tinta', 'material', 'embalagem', 'ferramenta', 'produto', 'outro'];
+export const CAT_LABEL: Record<string, string> = {
+  filamento: 'filamento', peca_reparacao: 'peça de reparação', consumivel: 'consumível', tinta: 'tinta', material: 'material',
+  embalagem: 'embalagem', ferramenta: 'ferramenta', produto: 'produto', outro: 'outro',
+};
+export const catLabel = (c: string | null | undefined) => (c ? CAT_LABEL[c] ?? c : '');
+
+// Reparações / orçamentos a que se pode ligar uma compra ou um gasto de stock
+export interface PedidoRef { id: string; referencia: string; tipo_pedido: string; estado: string; titulo: string; cliente: string }
+export const ESTADOS_PEDIDO_ATIVOS = ['pendente_orcamento', 'orcamento_enviado', 'aceite', 'aguardar_pecas', 'em_producao'];
+export async function carregarPedidosRef(todos = false): Promise<PedidoRef[]> {
+  let q = supabase.from('prod_pedidos_orcamento')
+    .select('id, referencia, tipo_pedido, estado, design_nome, equipamento, aparelho_marca, aparelho_modelo, contacto_nome, empresa')
+    .order('created_at', { ascending: false }).limit(500);
+  if (!todos) q = q.in('estado', ESTADOS_PEDIDO_ATIVOS);
+  const { data } = await q;
+  return ((data ?? []) as any[]).map(p => ({
+    id: p.id, referencia: p.referencia, tipo_pedido: p.tipo_pedido, estado: p.estado,
+    titulo: p.design_nome || [p.aparelho_marca, p.aparelho_modelo].filter(Boolean).join(' ') || p.equipamento || '',
+    cliente: p.empresa || p.contacto_nome || '',
+  }));
+}
+export const nomePedido = (p: PedidoRef) => [p.referencia, p.titulo, p.cliente].filter(Boolean).join(' · ');
 export const CATEGORIAS_DESPESA = ['filamento', 'tinta', 'material', 'embalagem', 'ferramenta', 'envios', 'software', 'publicidade', 'serviços', 'outro'];
 
 const dia = (iso: string | null | undefined) => (iso ?? new Date().toISOString()).slice(0, 10);
@@ -67,7 +90,7 @@ export async function carregarTudo() {
   const [enc, pag, orc, cart, mov, art] = await Promise.all([
     supabase.from('prod_loja_encomendas').select('*').order('created_at', { ascending: false }),
     supabase.from('prod_pagamentos').select('*').order('created_at', { ascending: false }),
-    supabase.from('prod_pedidos_orcamento').select('id, created_at, design_nome, equipamento, contacto_nome, contacto_email, empresa, estado, preco_estimado, tipo_pedido'),
+    supabase.from('prod_pedidos_orcamento').select('id, referencia, created_at, design_nome, equipamento, contacto_nome, contacto_email, empresa, estado, preco_estimado, tipo_pedido'),
     supabase.from('prod_carteira').select('*'),
     supabase.from('prod_inv_movimentos').select('*').order('data', { ascending: false }),
     supabase.from('prod_inv_stock').select('*').order('nome'),
@@ -127,7 +150,7 @@ export async function carregarTudo() {
     linhas.push({
       key: `orcamento:${o.id}`, origem: 'orcamento', origemId: o.id, tipo: 'receita', data: dia(o.created_at),
       entidade: o.empresa || o.contacto_nome || o.contacto_email || '—',
-      descricao: `Orçamento: ${o.design_nome || o.equipamento || o.tipo_pedido || ''}`.trim(),
+      descricao: `${o.referencia ?? 'Orçamento'}: ${o.design_nome || o.equipamento || o.tipo_pedido || ''}`.trim(),
       categoria: 'orçamento', valorCents: Math.round(Number(o.preco_estimado) * 100),
       recebido: c?.recebido ?? false, fatura: c?.fatura_estado ?? 'por_faturar', faturaNumero: c?.fatura_numero ?? null,
       nif: null, estadoOrigem: o.estado, link: `/admin/pedidos/${o.id}`, notas: c?.notas ?? null,

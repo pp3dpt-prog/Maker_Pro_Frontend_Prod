@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 
 interface Pedido {
   id: string;
+  referencia: string | null;
   design_nome: string | null;
   equipamento: string | null;
   aparelho_marca: string | null;
@@ -26,6 +27,7 @@ function estadoBadge(estado: string): { label: string; bg: string; color: string
     orcamento_enviado:  { label: 'Enviado',  bg: '#1e3a5f', color: '#93c5fd' },
     aceite:             { label: 'Aceite',   bg: '#14532d', color: '#86efac' },
     recusado:           { label: 'Recusado', bg: '#7f1d1d', color: '#fca5a5' },
+    aguardar_pecas:     { label: 'Aguarda peças', bg: '#78350f', color: '#fcd34d' },
     em_producao:        { label: 'Produção', bg: '#3b1f5e', color: '#d8b4fe' },
     enviado:            { label: 'Enviado',  bg: '#164e63', color: '#67e8f9' },
     concluido:          { label: 'Concluído', bg: '#14532d', color: '#86efac' },
@@ -46,7 +48,7 @@ export default async function AdminPedidosPage() {
 
   const { data: pedidos, error } = await supabase
     .from('prod_pedidos_orcamento')
-    .select('id, design_nome, equipamento, aparelho_marca, aparelho_modelo, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
+    .select('id, referencia, design_nome, equipamento, aparelho_marca, aparelho_modelo, contacto_nome, contacto_email, empresa, tipo_pedido, created_at, estado')
     .order('created_at', { ascending: false });
 
   return (
@@ -98,7 +100,7 @@ export default async function AdminPedidosPage() {
                       }}
                     >
                       <td style={{ padding: '14px 20px', fontFamily: 'monospace', fontSize: 12, color: '#8a96aa', fontWeight: 600 }}>
-                        {shortId(p.id)}
+                        {p.referencia ?? shortId(p.id)}
                       </td>
                       <td style={{ padding: '14px 20px' }}>
                         {p.tipo_pedido === 'reparacao' ? (

@@ -74,7 +74,7 @@ async function enviarNota(admin: Admin, pedido: any, nota: any): Promise<{ ok: b
       ? `<li><a href="${escapeHtml(d.signedUrl)}" style="color:#60a5fa">${escapeHtml(anexos[i].nome)}</a></li>` : '').join('');
   }
 
-  const titulo = pedido.design_nome || pedido.equipamento || 'o teu pedido';
+  const titulo = [pedido.referencia, pedido.design_nome || pedido.equipamento || 'o teu pedido'].filter(Boolean).join(' · ');
   const aviso = dominioProprio ? '' : `
     <div style="background:#713f12;border-radius:10px;padding:14px 18px;margin-bottom:20px;color:#fde68a;font-size:13px">
       ⚠️ <strong>REENCAMINHAR</strong> para ${escapeHtml(pedido.contacto_email)} (${escapeHtml(pedido.contacto_nome ?? '')}) —
@@ -131,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const b = await req.json().catch(() => ({}));
 
   const { data: pedido } = await admin.from('prod_pedidos_orcamento')
-    .select('id, contacto_email, contacto_nome, design_nome, equipamento, tipo_pedido').eq('id', id).maybeSingle();
+    .select('id, referencia, contacto_email, contacto_nome, design_nome, equipamento, tipo_pedido').eq('id', id).maybeSingle();
   if (!pedido) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
 
   // 1) URL assinada para carregar um anexo diretamente para o Storage

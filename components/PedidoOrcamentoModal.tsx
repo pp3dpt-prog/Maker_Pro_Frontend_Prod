@@ -61,6 +61,7 @@ export default function PedidoOrcamentoModal({
 
   const [loading, setLoading] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const [referencia, setReferencia] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,6 +130,8 @@ export default function PedidoOrcamentoModal({
         const data = await res.json().catch(() => ({}));
         throw new Error(data?.error || 'Erro ao enviar pedido.');
       }
+      const okData = await res.json().catch(() => ({}));
+      setReferencia(typeof okData?.referencia === 'string' ? okData.referencia : null);
 
       setEnviado(true);
     } catch (err: any) {
@@ -198,7 +201,7 @@ export default function PedidoOrcamentoModal({
               Pedido enviado!
             </h3>
             <p style={{ margin: '0 0 24px', color: '#94a3b8', fontSize: 14, lineHeight: 1.6 }}>
-              Recebemos o teu pedido de orçamento. Vamos analisar a peça e responder em <strong style={{ color: '#f1f5f9' }}>{email}</strong> nas próximas 24h úteis.
+              Recebemos o teu pedido de orçamento{referencia && <> com a referência <strong style={{ color: '#f1f5f9' }}>{referencia}</strong></>}. Vamos analisar a peça e responder em <strong style={{ color: '#f1f5f9' }}>{email}</strong> nas próximas 24h úteis.
             </p>
             <button
               onClick={onClose}

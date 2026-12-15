@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
   }
 
   let pedidoId: string | null = null;
+  let referencia: string | null = null;
   let dbError: string | null = null;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -78,11 +79,12 @@ export async function POST(request: NextRequest) {
           notas: notas?.trim() || null,
           estado: 'pendente_orcamento',
         })
-        .select('id')
+        .select('id, referencia')
         .maybeSingle();
 
       if (!result.error && result.data?.id) {
         pedidoId = result.data.id;
+        referencia = (result.data as { referencia?: string }).referencia ?? null;
       } else if (result.error) {
         dbError = result.error.message || JSON.stringify(result.error);
         console.error('[pedido-reparacao] insert falhou:', result.error);
@@ -110,7 +112,7 @@ export async function POST(request: NextRequest) {
       const html = `
         <div style="font-family:Inter,Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#0f172a">
           <h2 style="margin:0 0 4px">Novo pedido de reparação — PPtronica</h2>
-          <p style="margin:0 0 20px;color:#64748b">ID: ${escapeHtml(pedidoId)}</p>
+          <p style="margin:0 0 20px;color:#64748b">Ref.: ${escapeHtml(referencia ?? pedidoId)}</p>
 
           <h3 style="margin:16px 0 8px">Equipamento</h3>
           <p style="margin:0 0 8px"><strong>${escapeHtml(equipamento)}</strong>${marca || modelo ? ` — ${escapeHtml([marca, modelo].filter(Boolean).join(' '))}` : ''}</p>
@@ -140,7 +142,7 @@ export async function POST(request: NextRequest) {
         from: fromEmail,
         to: adminEmail,
         replyTo: contacto.email,
-        subject: `Novo pedido de reparação — ${equipamento} (${contacto.nome})`,
+        subject: `Novo pedido de reparação${referencia ? ` ${referencia}` : ''} — ${equipamento} (${contacto.nome})`,
         html,
       });
     } catch (e) {
@@ -148,5 +150,5 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, id: pedidoId });
+  return NextResponse.json({ ok: true, id: pedidoId, referencia });
 }

@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
       // sem ele, vai para o admin com aviso para reencaminhar.
       const { from, replyTo } = remetente(marcaDoPedido(pedido));
       const direto = temDominioProprio(from) && !!pedido.contacto_email;
-      const peca = pedido.design_nome || pedido.equipamento || 'o teu pedido';
+      const peca = [pedido.referencia, pedido.design_nome || pedido.equipamento || 'o teu pedido'].filter(Boolean).join(' · ');
       if (direto) emailTo = pedido.contacto_email;
       const adminBanner = direto ? '' : `
         <div style="background:#713f12;border:1px solid #f59e0b40;border-radius:10px;padding:16px 20px;margin-bottom:24px">
