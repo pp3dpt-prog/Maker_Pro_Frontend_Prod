@@ -82,7 +82,8 @@ export async function POST(req: NextRequest) {
   if (apont) await admin.from('prod_pedidos_apontamentos').insert({ pedido_id: novo.id, texto: apont });
 
   // Liga os dois pedidos na cronologia de notas
-  const curto = (id: string) => id.slice(0, 8).toUpperCase();
+  const { data: refs } = await admin.from('prod_pedidos_orcamento').select('id, referencia').in('id', [novo.id, origem?.id].filter(Boolean) as string[]);
+  const curto = (id: string) => refs?.find(r => r.id === id)?.referencia ?? id.slice(0, 8).toUpperCase();
   const notas = [{ pedido_id: novo.id, texto: origem ? `Registo criado a partir do pedido ${curto(origem.id)}.` : 'Registo criado manualmente.' }];
   if (origem) notas.push({ pedido_id: origem.id, texto: `Criado o registo de ${tipo === 'reparacao' ? 'reparação' : 'encomenda'} ${curto(novo.id)}.` });
   await admin.from('prod_orcamento_notas').insert(notas);

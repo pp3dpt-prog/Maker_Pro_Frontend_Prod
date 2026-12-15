@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
 
   // Inserir em Supabase usando sempre service role para contornar RLS
   let pedidoId: string | null = null;
+  let referencia: string | null = null;
   let dbError: string | null = null;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
       let result = await admin
         .from('prod_pedidos_orcamento')
         .insert({ ...basePayload, stl_url: stl_url || null })
-        .select('id')
+        .select('id, referencia')
         .maybeSingle();
 
       // Retry sem stl_url se a coluna ainda não existir na BD
@@ -115,12 +116,13 @@ export async function POST(request: NextRequest) {
         result = await admin
           .from('prod_pedidos_orcamento')
           .insert(basePayload)
-          .select('id')
+          .select('id, referencia')
           .maybeSingle();
       }
 
       if (!result.error && result.data?.id) {
         pedidoId = result.data.id;
+        referencia = (result.data as { referencia?: string }).referencia ?? null;
       } else if (result.error) {
         dbError = result.error.message || JSON.stringify(result.error);
         console.error('[pedido-orcamento] insert falhou:', result.error);
@@ -147,7 +149,7 @@ export async function POST(request: NextRequest) {
       const html = `
         <div style="font-family:Inter,Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#0f172a">
           <h2 style="margin:0 0 4px">Novo pedido de orçamento</h2>
-          <p style="margin:0 0 ${dbError ? '8px' : '20px'};color:#64748b">${pedidoId ? `ID: ${escapeHtml(pedidoId)}` : '(sem ID — falhou gravação na BD)'}</p>
+          <p style="margin:0 0 ${dbError ? '8px' : '20px'};color:#64748b">${pedidoId ? `Ref.: ${escapeHtml(referencia ?? pedidoId)}` : '(sem ID — falhou gravação na BD)'}</p>
           ${dbError ? `<p style="margin:0 0 20px;padding:8px 12px;background:#fef2f2;border-left:3px solid #ef4444;border-radius:4px;font-size:12px;color:#b91c1c;font-family:monospace"><strong>Erro BD:</strong> ${escapeHtml(dbError)}</p>` : ''}
 
           <h3 style="margin:16px 0 8px">Peça</h3>
@@ -206,7 +208,7 @@ export async function POST(request: NextRequest) {
         from: fromEmail,
         to: adminEmail,
         replyTo: contacto.email,
-        subject: `Novo orçamento — ${design_nome} (${contacto.nome})`,
+        subject: `Novo orçamento${referencia ? ` ${referencia}` : ''} — ${design_nome} (${contacto.nome})`,
         html,
         ...(attachments.length > 0 && { attachments }),
       });
@@ -223,5 +225,5 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true, id: pedidoId });
+  return NextResponse.json({ ok: true, id: pedidoId, referencia });
 }

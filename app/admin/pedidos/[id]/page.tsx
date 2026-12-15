@@ -13,6 +13,7 @@ import ClientePedido from '@/components/admin/pedidos/ClientePedido';
 
 interface Pedido {
   id: string;
+  referencia: string | null;
   created_at: string;
   design_id: string | null;
   design_nome: string | null;
@@ -51,6 +52,7 @@ function estadoBadge(estado: string): { label: string; bg: string; color: string
     orcamento_enviado:  { label: 'Enviado',   bg: '#1e3a5f', color: '#93c5fd' },
     aceite:             { label: 'Aceite',    bg: '#14532d', color: '#86efac' },
     recusado:           { label: 'Recusado',  bg: '#7f1d1d', color: '#fca5a5' },
+    aguardar_pecas:     { label: 'Aguarda peças', bg: '#78350f', color: '#fcd34d' },
     em_producao:        { label: 'Produção',  bg: '#3b1f5e', color: '#d8b4fe' },
     enviado:            { label: 'Enviado',   bg: '#164e63', color: '#67e8f9' },
     concluido:          { label: 'Concluído', bg: '#14532d', color: '#86efac' },
@@ -271,7 +273,7 @@ export default function AdminPedidoDetailPage() {
   async function apagarPedido() {
     if (!pedido) return;
     const nome = pedido.design_nome ?? pedido.equipamento ?? 'este pedido';
-    if (!await confirmar(`Apagar o pedido de orçamento "${nome}" (${pedido.id.slice(0, 8).toUpperCase()})?\n\nTambém sai da carteira. Não dá para desfazer.`, { ok: 'Apagar', perigo: true })) return;
+    if (!await confirmar(`Apagar o pedido de orçamento "${nome}" (${pedido.referencia ?? pedido.id.slice(0, 8).toUpperCase()})?\n\nTambém sai da carteira. Não dá para desfazer.`, { ok: 'Apagar', perigo: true })) return;
     setAApagar(true);
     const res = await fetch(`/api/admin/pedido/${pedido.id}`, { method: 'DELETE' });
     setAApagar(false);
@@ -315,7 +317,7 @@ export default function AdminPedidoDetailPage() {
               </p>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#8a96aa' }}>{pedido.id.slice(0, 8).toUpperCase()}</span>
+              <span style={{ fontFamily: 'monospace', fontSize: 13, color: '#cbd5e1', fontWeight: 700 }}>{pedido.referencia ?? pedido.id.slice(0, 8).toUpperCase()}</span>
               <span style={{
                 padding: '3px 10px',
                 borderRadius: 20,

@@ -81,7 +81,7 @@ export async function DELETE(
   return NextResponse.json({ ok: true });
 }
 
-const ESTADOS_PEDIDO = ['pendente_orcamento', 'orcamento_enviado', 'aceite', 'recusado', 'em_producao', 'enviado', 'concluido', 'cancelado'];
+const ESTADOS_PEDIDO = ['pendente_orcamento', 'orcamento_enviado', 'aceite', 'recusado', 'aguardar_pecas', 'em_producao', 'enviado', 'concluido', 'cancelado'];
 
 // Mudar o estado do pedido (admin). Fica registado como nota interna na cronologia.
 export async function PATCH(
