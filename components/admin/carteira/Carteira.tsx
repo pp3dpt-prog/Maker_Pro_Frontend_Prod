@@ -108,6 +108,12 @@ export default function Carteira() {
     setLoading(false);
   }, []);
   useEffect(() => { recarregar(); }, [recarregar]);
+  // Pedidos a fornecedor criados por orçamentos aceites e ainda por fazer
+  const [porEncomendar, setPorEncomendar] = useState(0);
+  useEffect(() => {
+    supabase.from('prod_inv_encomendas').select('id', { count: 'exact', head: true }).eq('estado', 'por_encomendar')
+      .then(({ count }) => setPorEncomendar(count ?? 0));
+  }, [aba, linhas]);
 
   const range = intervalo(periodo);
   const noPeriodo = useCallback((d: string) => !range || (d >= range[0] && d <= range[1]), [range]);
@@ -188,12 +194,18 @@ export default function Carteira() {
         <TabBtn on={aba === 'resumo'} onClick={() => setAba('resumo')}>📊 Resumo</TabBtn>
         <TabBtn on={aba === 'receitas'} onClick={() => setAba('receitas')}>💶 Receitas</TabBtn>
         <TabBtn on={aba === 'despesas'} onClick={() => setAba('despesas')}>🧾 Despesas</TabBtn>
-        <TabBtn on={aba === 'compras'} onClick={() => setAba('compras')}>🚚 Compras a fornecedores</TabBtn>
+        <TabBtn on={aba === 'compras'} onClick={() => setAba('compras')}>🚚 Compras a fornecedores {porEncomendar > 0 && <span style={{ marginLeft: 6, background: '#f472b6', color: '#000', borderRadius: 20, padding: '1px 7px', fontSize: 10 }}>{porEncomendar}</span>}</TabBtn>
         <TabBtn on={aba === 'faturacao'} onClick={() => irFaturacao('todas')}>📄 Faturação</TabBtn>
         <TabBtn on={aba === 'envios'} onClick={() => setAba('envios')}>📦 Envios {enviosPorFazer > 0 && <span style={{ marginLeft: 6, background: '#f59e0b', color: '#000', borderRadius: 20, padding: '1px 7px', fontSize: 10 }}>{enviosPorFazer}</span>}</TabBtn>
         <TabBtn on={aba === 'inventario'} onClick={() => setAba('inventario')}>🧵 Inventário {stockBaixo > 0 && <span style={{ marginLeft: 6, background: aRepor.length ? '#f87171' : '#fbbf24', color: '#000', borderRadius: 20, padding: '1px 7px', fontSize: 10 }}>{stockBaixo}</span>}</TabBtn>
       </div>
 
+      {porEncomendar > 0 && aba !== 'compras' && (
+        <div onClick={() => setAba('compras')} style={{ ...s.card, padding: '12px 16px', marginBottom: 16, cursor: 'pointer', borderColor: 'rgba(244,114,182,0.5)', background: 'rgba(244,114,182,0.08)' }}>
+          <b style={{ color: '#f472b6' }}>🔔 {porEncomendar} pedido(s) a fornecedor por fazer</b>
+          <span style={{ fontSize: 13, color: '#cbd5e1', marginLeft: 8 }}>de orçamentos aceites — abrir Compras</span>
+        </div>
+      )}
       {stockBaixo > 0 && aba !== 'inventario' && (
         <div onClick={() => setAba('inventario')} style={{ ...s.card, padding: '12px 16px', marginBottom: 16, cursor: 'pointer', borderColor: aRepor.length ? 'rgba(248,113,113,0.5)' : 'rgba(251,191,36,0.5)', background: aRepor.length ? 'rgba(248,113,113,0.08)' : 'rgba(251,191,36,0.08)' }}>
           <b style={{ color: aRepor.length ? '#f87171' : '#fbbf24' }}>⚠️ Stock a precisar de reposição</b>

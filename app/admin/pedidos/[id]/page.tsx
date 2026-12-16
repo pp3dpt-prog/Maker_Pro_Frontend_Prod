@@ -365,7 +365,7 @@ export default function AdminPedidoDetailPage() {
           {/* Left column — details */}
           <div>
             <Section title="🧮 Contas do orçamento (só admin)">
-              <ContasOrcamento pedidoId={pedido.id} referencia={pedido.referencia}
+              <ContasOrcamento key={pedido.estado} pedidoId={pedido.id} referencia={pedido.referencia} estado={pedido.estado}
                 onUsarTotal={valor => setPrecoContas(p => ({ valor, vez: (p?.vez ?? 0) + 1 }))} />
             </Section>
             <Section title="Notas e comunicação">

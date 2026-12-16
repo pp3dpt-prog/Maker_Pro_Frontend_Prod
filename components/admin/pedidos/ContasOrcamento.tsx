@@ -1,6 +1,8 @@
 'use client';
 // 🧮 Contas do orçamento (só admin): peças com custo real (compras ligadas ao pedido, gastos de
 // stock), mão de obra, portes, deslocação e outros. Peças com preço pela regra da categoria.
+// Peças "a encomendar" (ainda não compradas): fornecedor, link, custo e portes previstos; quando o
+// cliente aceita, passam sozinhas a um pedido "por encomendar" em Compras (lembrete).
 // O cliente só vê o total — "Usar no orçamento" passa-o para o campo de preço do orçamento.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
@@ -10,9 +12,15 @@ import { carregarRegras, sugerirPreco, margemPct, type RegraPreco } from '@/comp
 
 type Tipo = 'peca' | 'mao_obra' | 'portes' | 'deslocacao' | 'outro';
 interface LinhaOrc {
-  id: string; tipo: Tipo; descricao: string; artigo_id: string | null; origem: 'compra' | 'stock' | 'manual';
+  id: string; tipo: Tipo; descricao: string; artigo_id: string | null; origem: 'compra' | 'stock' | 'manual' | 'a_encomendar';
   origem_id: string | null; quantidade: number; custo_unit_cents: number | null; preco_unit_cents: number; ordem: number;
+  fornecedor: string | null; fornecedor_id: string | null; link_compra: string | null; portes_cents: number | null;
 }
+const custoLinha = (l: LinhaOrc) => l.quantidade * (l.custo_unit_cents ?? 0) + (l.portes_cents ?? 0);
+const ESTADO_ENC: Record<string, [string, string]> = {
+  por_encomendar: ['🔔 por encomendar', '#f472b6'], encomendada: ['📦 encomendada', '#fbbf24'],
+  recebida: ['✅ recebida', '#34d399'], cancelada: ['✖ pedido cancelado', '#94a3b8'],
+};
 const TIPO_LABEL: Record<Tipo, string> = { peca: '🔩 Peça', mao_obra: '🛠️ Mão de obra', portes: '📦 Portes', deslocacao: '🚗 Deslocação', outro: '➕ Outro' };
 
 const eur = (c: number | null | undefined) => c == null ? '—'
@@ -26,8 +34,8 @@ const btn = (cor = '#1d4ed8', cheio = true): React.CSSProperties => ({
   background: cheio ? cor : 'transparent', color: cheio ? '#fff' : cor, border: cheio ? 'none' : `1px solid ${cor}66`,
 });
 
-export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
-  pedidoId: string; referencia: string | null; onUsarTotal: (euros: number) => void;
+export default function ContasOrcamento({ pedidoId, referencia, estado, onUsarTotal }: {
+  pedidoId: string; referencia: string | null; estado: string; onUsarTotal: (euros: number) => void;
 }) {
   const [linhas, setLinhas] = useState<LinhaOrc[]>([]);
   const [artigos, setArtigos] = useState<Artigo[]>([]);
@@ -35,13 +43,19 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
   const [pendentes, setPendentes] = useState(0);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const [nova, setNova] = useState<'' | 'stock' | 'manual'>('');
+  const [nova, setNova] = useState<'' | 'stock' | 'manual' | 'encomendar'>('');
+  const [estadosEnc, setEstadosEnc] = useState<Record<string, string>>({});
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from('prod_orcamento_linhas').select('*').eq('pedido_id', pedidoId).order('ordem');
     if (error) { setMsg('Erro: ' + error.message); return; }
     const ls = ((data ?? []) as any[]).map(l => ({ ...l, quantidade: Number(l.quantidade), custo_unit_cents: l.custo_unit_cents == null ? null : Number(l.custo_unit_cents), preco_unit_cents: Number(l.preco_unit_cents) })) as LinhaOrc[];
     setLinhas(ls);
+    const ligadas = ls.filter(l => l.origem === 'a_encomendar' && l.origem_id).map(l => l.origem_id!) ;
+    if (ligadas.length) {
+      const { data: el } = await supabase.from('prod_inv_encomenda_linhas').select('id, prod_inv_encomendas(estado)').in('id', ligadas);
+      setEstadosEnc(Object.fromEntries(((el ?? []) as any[]).map(x => [x.id, x.prod_inv_encomendas?.estado ?? ''])));
+    }
     // Compras / gastos de stock ligados ao pedido que ainda não estão nas contas
     const [{ data: lc }, { data: mv }] = await Promise.all([
       supabase.from('prod_inv_encomenda_linhas').select('id').eq('pedido_id', pedidoId),
@@ -112,14 +126,24 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
     if (error) { setMsg('Erro: ' + error.message); carregar(); }
   }
   async function remover(l: LinhaOrc) {
-    const extra = l.origem === 'stock' ? '\n\nO gasto de stock continua registado no inventário (apaga-o lá se não foi usado).' : '';
+    const extra = l.origem === 'stock' ? '\n\nO gasto de stock continua registado no inventário (apaga-o lá se não foi usado).'
+      : l.origem === 'a_encomendar' && l.origem_id ? '\n\nO pedido ao fornecedor já criado continua em Compras (cancela-o lá se já não for preciso).' : '';
     if (!await confirmar(`Tirar "${l.descricao}" das contas?${extra}`)) return;
     await supabase.from('prod_orcamento_linhas').delete().eq('id', l.id);
     carregar();
   }
 
   const totalPreco = linhas.reduce((a, l) => a + l.quantidade * l.preco_unit_cents, 0);
-  const totalCusto = linhas.reduce((a, l) => a + l.quantidade * (l.custo_unit_cents ?? 0), 0);
+  const totalCusto = linhas.reduce((a, l) => a + custoLinha(l), 0);
+  const aEncomendar = linhas.filter(l => l.origem === 'a_encomendar');
+  const semPedido = aEncomendar.filter(l => !l.origem_id);
+  const jaAceite = ['aceite', 'aguardar_pecas', 'em_producao'].includes(estado);
+  async function criarPedidosJa() {
+    setBusy(true); setMsg('');
+    const { data, error } = await supabase.rpc('criar_pedidos_fornecedor_orcamento', { p_pedido: pedidoId });
+    setBusy(false);
+    if (error) setMsg('Erro: ' + error.message); else { setMsg(`✓ ${data ?? 0} peça(s) passaram para Compras → Por encomendar`); carregar(); }
+  }
   const totalPecas = linhas.filter(l => l.tipo === 'peca').reduce((a, l) => a + l.quantidade * l.preco_unit_cents, 0);
   const totalFinal = Math.round(totalPreco) / 100;
 
@@ -127,6 +151,7 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
     <div>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: '#8a96aa', lineHeight: 1.6 }}>
         Só tu vês estas contas. O cliente recebe apenas o total. As peças entram com o custo real (portes incluídos) e o preço da regra da categoria, que podes alterar linha a linha.
+        As peças <b>a encomendar</b> passam sozinhas a um pedido ao fornecedor (“Por encomendar”, em Compras) quando o cliente aceita o orçamento.
       </p>
 
       {pendentes > 0 && (
@@ -135,6 +160,13 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
             {pendentes} compra(s) ou gasto(s) de stock ligados a {referencia ?? 'este pedido'} ainda não estão nas contas.
           </span>
           <button style={btn('#b45309')} disabled={busy} onClick={importar}>⤵ Importar</button>
+        </div>
+      )}
+
+      {semPedido.length > 0 && jaAceite && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', background: 'rgba(244,114,182,0.08)', border: '1px solid rgba(244,114,182,0.3)', borderRadius: 10, marginBottom: 12 }}>
+          <span style={{ fontSize: 13, color: '#f9a8d4', flex: 1 }}>{semPedido.length} peça(s) a encomendar ainda sem pedido ao fornecedor (o orçamento já foi aceite).</span>
+          <button style={btn('#db2777')} disabled={busy} onClick={criarPedidosJa}>🔔 Criar pedido(s) agora</button>
         </div>
       )}
 
@@ -154,7 +186,17 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
               return (
                 <tr key={l.id}>
                   <td style={cel}>
-                    <div style={{ fontSize: 11, color: '#64748b' }}>{TIPO_LABEL[l.tipo]}{l.origem !== 'manual' ? ` · ${l.origem === 'compra' ? 'compra' : 'stock'}` : ''}</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>
+                      {TIPO_LABEL[l.tipo]}{l.origem === 'compra' ? ' · compra' : l.origem === 'stock' ? ' · stock' : ''}
+                      {l.origem === 'a_encomendar' && <>
+                        {' · '}<span style={{ color: '#f9a8d4' }}>a encomendar{l.fornecedor ? ` a ${l.fornecedor}` : ''}</span>
+                        {l.portes_cents ? ` · portes ${eur(l.portes_cents)}` : ''}
+                        {l.link_compra && <> · <a href={l.link_compra} target="_blank" rel="noreferrer" style={{ color: '#60a5fa' }}>link</a></>}
+                        {' · '}{l.origem_id
+                          ? <span style={{ color: ESTADO_ENC[estadosEnc[l.origem_id]]?.[1] ?? '#94a3b8' }}>{ESTADO_ENC[estadosEnc[l.origem_id]]?.[0] ?? 'pedido criado'}</span>
+                          : <span>pedido criado quando o cliente aceitar</span>}
+                      </>}
+                    </div>
                     <input defaultValue={l.descricao} style={{ ...inp, minWidth: 160 }} onBlur={e => e.target.value.trim() && e.target.value !== l.descricao && atualizar(l, { descricao: e.target.value.trim() })} />
                   </td>
                   <td style={{ ...cel, width: 70 }}>
@@ -169,7 +211,7 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
                     <input key={l.preco_unit_cents} defaultValue={(l.preco_unit_cents / 100).toFixed(2).replace('.', ',')} inputMode="decimal" style={{ ...inp, textAlign: 'right', borderColor: abaixo ? '#f87171' : '#1e293b' }}
                       onBlur={e => { const v = num(e.target.value); if (v != null && Math.round(v * 100) !== l.preco_unit_cents) atualizar(l, { preco_unit_cents: Math.round(v * 100) }); }} />
                     {l.tipo === 'peca' && l.custo_unit_cents != null && (() => {
-                      const sug = precoPeca(l.artigo_id, l.custo_unit_cents);
+                      const sug = precoPeca(l.artigo_id, l.custo_unit_cents + (l.portes_cents ?? 0) / l.quantidade);
                       return sug !== l.preco_unit_cents
                         ? <button onClick={() => atualizar(l, { preco_unit_cents: sug })} title="Preço pela regra da categoria" style={{ background: 'none', border: 'none', color: '#93c5fd', fontSize: 11, cursor: 'pointer', padding: '2px 0 0' }}>regra: {eur(sug)}</button>
                         : null;
@@ -187,18 +229,21 @@ export default function ContasOrcamento({ pedidoId, referencia, onUsarTotal }: {
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <button style={btn('#f472b6', false)} onClick={() => setNova(nova === 'encomendar' ? '' : 'encomendar')}>+ Peça a encomendar</button>
         <button style={btn('#94a3b8', false)} onClick={() => setNova(nova === 'stock' ? '' : 'stock')}>+ Peça do stock</button>
         <button style={btn('#94a3b8', false)} onClick={() => setNova(nova === 'manual' ? '' : 'manual')}>+ Mão de obra / portes / outro</button>
         {pendentes === 0 && linhas.some(l => l.origem !== 'manual') && <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center' }}>Compras ligadas já importadas.</span>}
       </div>
 
       {nova === 'stock' && <NovaDoStock pedidoId={pedidoId} referencia={referencia} artigos={artigos} ordem={linhas.length} precoPeca={precoPeca} onDone={() => { setNova(''); carregar(); }} />}
+      {nova === 'encomendar' && <NovaAEncomendar pedidoId={pedidoId} artigos={artigos} ordem={linhas.length} precoPeca={precoPeca} onDone={() => { setNova(''); carregar(); }} />}
       {nova === 'manual' && <NovaManual pedidoId={pedidoId} ordem={linhas.length} onDone={() => { setNova(''); carregar(); }} />}
 
       {linhas.length > 0 && (
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', padding: '12px 14px', background: '#0a1120', borderRadius: 10 }}>
           <div style={{ fontSize: 12, color: '#8a96aa', lineHeight: 1.7 }}>
             Custo: <b style={{ color: '#cbd5e1' }}>{eur(totalCusto)}</b> · Peças: <b style={{ color: '#cbd5e1' }}>{eur(totalPecas)}</b> · Resto: <b style={{ color: '#cbd5e1' }}>{eur(totalPreco - totalPecas)}</b><br />
+            {aEncomendar.length > 0 && <>A encomendar: <b style={{ color: '#f9a8d4' }}>{aEncomendar.length} peça(s) · {eur(aEncomendar.reduce((a, l) => a + custoLinha(l), 0))}</b><br /></>}
             Lucro: <b style={{ color: totalPreco - totalCusto >= 0 ? '#34d399' : '#f87171' }}>{eur(totalPreco - totalCusto)}</b>
             {totalPreco > 0 && <> ({Math.round(margemPct(totalPreco, totalCusto))}% do total)</>}
           </div>
@@ -303,6 +348,75 @@ function NovaManual({ pedidoId, ordem, onDone }: { pedidoId: string; ordem: numb
       <input value={custo} onChange={e => setCusto(e.target.value)} inputMode="decimal" placeholder="custo € (opc.)" title="O que te custa (ex.: portes pagos à transportadora)" style={{ ...inp, width: 105 }} />
       <button style={btn()} onClick={guardar}>Adicionar</button>
       {msg && <span style={{ fontSize: 12, color: '#f87171' }}>{msg}</span>}
+    </div>
+  );
+}
+
+// ─── Peça a encomendar (ainda não comprada) ─────────────────────────────────
+function NovaAEncomendar({ pedidoId, artigos, ordem, precoPeca, onDone }: {
+  pedidoId: string; artigos: Artigo[]; ordem: number;
+  precoPeca: (artigoId: string | null, custo: number | null) => number; onDone: () => void;
+}) {
+  const [f, setF] = useState({ descricao: '', artigo: '', fornecedor: '', link: '', qtd: '1', custo: '', portes: '', preco: '' });
+  const [fornecedores, setFornecedores] = useState<{ id: string; nome: string }[]>([]);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    supabase.from('prod_fornecedores').select('id, nome').eq('ativo', true).order('nome').then(({ data }) => setFornecedores((data ?? []) as any));
+  }, []);
+  const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }));
+  const a = artigos.find(x => x.id === f.artigo);
+  const q = num(f.qtd), c = num(f.custo), pt = f.portes.trim() ? num(f.portes) : 0;
+  const custoUnitTotal = q && c != null ? (c * 100) + ((pt ?? 0) * 100) / q : null;   // cêntimos, com portes repartidos
+  const sugerido = custoUnitTotal != null ? precoPeca(f.artigo || null, custoUnitTotal) : null;
+
+  function escolherArtigo(id: string) {
+    const art = artigos.find(x => x.id === id);
+    setF(x => ({
+      ...x, artigo: id, descricao: x.descricao || (art ? [art.nome, art.cor].filter(Boolean).join(' ') : ''),
+      fornecedor: x.fornecedor || art?.fornecedor || '', link: x.link || art?.link_compra || '',
+      custo: x.custo || (art?.custo_ultima_compra_cents != null ? (Number(art.custo_ultima_compra_cents) / 100).toFixed(2).replace('.', ',') : ''),
+    }));
+  }
+
+  async function guardar() {
+    const preco = f.preco.trim() ? num(f.preco) : sugerido != null ? sugerido / 100 : null;
+    if (!f.descricao.trim() || !q || q <= 0 || c == null || preco == null) { setMsg('Indica a peça, a quantidade e o custo por unidade.'); return; }
+    setBusy(true); setMsg('');
+    const forn = fornecedores.find(x => x.nome.toLowerCase() === f.fornecedor.trim().toLowerCase());
+    const { error } = await supabase.from('prod_orcamento_linhas').insert({
+      pedido_id: pedidoId, tipo: 'peca', origem: 'a_encomendar', descricao: f.descricao.trim(), artigo_id: f.artigo || null,
+      fornecedor: forn?.nome ?? (f.fornecedor.trim() || null), fornecedor_id: forn?.id ?? null, link_compra: f.link.trim() || null,
+      quantidade: q, custo_unit_cents: Math.round(c * 100), portes_cents: pt ? Math.round(pt * 100) : null,
+      preco_unit_cents: Math.round(preco * 100), ordem,
+    });
+    setBusy(false);
+    if (error) setMsg('Erro: ' + error.message); else onDone();
+  }
+
+  const lab: React.CSSProperties = { fontSize: 10, color: '#8a96aa', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 3 };
+  const campo = (label: string, el: React.ReactNode, w: number) => <div style={{ width: w }}><span style={lab}>{label}</span>{el}</div>;
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', padding: 10, background: 'rgba(244,114,182,0.06)', border: '1px solid rgba(244,114,182,0.25)', borderRadius: 10, marginBottom: 12 }}>
+      {campo('Artigo do inventário (opcional)', (
+        <select value={f.artigo} onChange={e => escolherArtigo(e.target.value)} style={inp}>
+          <option value="">— peça nova / sem stock —</option>
+          {[...artigos].sort((x, y) => x.nome.localeCompare(y.nome)).map(x => <option key={x.id} value={x.id}>{x.nome}{x.cor ? ` ${x.cor}` : ''}</option>)}
+        </select>
+      ), 200)}
+      {campo('Peça', <input value={f.descricao} onChange={e => set('descricao', e.target.value)} placeholder="ex.: Hotend completo" style={inp} />, 190)}
+      {campo('Fornecedor', <>
+        <input value={f.fornecedor} onChange={e => set('fornecedor', e.target.value)} list="orc-fornecedores" placeholder="ex.: RepRap PT" style={inp} />
+        <datalist id="orc-fornecedores">{fornecedores.map(x => <option key={x.id} value={x.nome} />)}</datalist>
+      </>, 150)}
+      {campo('Link (opcional)', <input value={f.link} onChange={e => set('link', e.target.value)} placeholder="https://…" style={inp} />, 170)}
+      {campo('Qtd', <input value={f.qtd} onChange={e => set('qtd', e.target.value)} inputMode="decimal" style={inp} />, 55)}
+      {campo('Custo €/un c/ IVA', <input value={f.custo} onChange={e => set('custo', e.target.value)} inputMode="decimal" style={inp} />, 105)}
+      {campo('Portes previstos €', <input value={f.portes} onChange={e => set('portes', e.target.value)} inputMode="decimal" placeholder="0" style={inp} />, 105)}
+      {campo('Preço €/un ao cliente', <input value={f.preco} onChange={e => set('preco', e.target.value)} inputMode="decimal"
+        placeholder={sugerido != null ? `regra: ${(sugerido / 100).toFixed(2).replace('.', ',')}` : ''} style={inp} />, 120)}
+      <button style={btn('#db2777')} disabled={busy} onClick={guardar}>{busy ? '…' : 'Adicionar'}</button>
+      {msg && <span style={{ fontSize: 12, color: '#f87171', width: '100%' }}>{msg}</span>}
     </div>
   );
 }
