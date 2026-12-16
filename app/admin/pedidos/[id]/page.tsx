@@ -8,6 +8,7 @@ import NotasPedido, { EstadoPedido } from '@/components/admin/pedidos/NotasPedid
 import EnviarInquerito from '@/components/admin/inqueritos/EnviarInquerito';
 import AparelhoPedido from '@/components/admin/pedidos/AparelhoPedido';
 import ClientePedido from '@/components/admin/pedidos/ClientePedido';
+import ContasOrcamento from '@/components/admin/pedidos/ContasOrcamento';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -63,8 +64,9 @@ function estadoBadge(estado: string): { label: string; bg: string; color: string
 
 // ─── Quote Form ───────────────────────────────────────────────────────────────
 
-function QuoteForm({ pedido, onSent }: { pedido: Pedido; onSent: () => void }) {
+function QuoteForm({ pedido, onSent, precoContas }: { pedido: Pedido; onSent: () => void; precoContas: { valor: number; vez: number } | null }) {
   const [preco, setPreco] = useState(pedido.preco_estimado?.toString() ?? '');
+  useEffect(() => { if (precoContas) setPreco(precoContas.valor.toFixed(2)); }, [precoContas]);
   const [prazo, setPrazo] = useState(pedido.prazo_entrega_dias?.toString() ?? '');
   const [notas, setNotas] = useState(pedido.notas_orcamento ?? '');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -270,6 +272,7 @@ export default function AdminPedidoDetailPage() {
 
   const [aApagar, setAApagar] = useState(false);
   const [versaoNotas, setVersaoNotas] = useState(0);
+  const [precoContas, setPrecoContas] = useState<{ valor: number; vez: number } | null>(null);
   async function apagarPedido() {
     if (!pedido) return;
     const nome = pedido.design_nome ?? pedido.equipamento ?? 'este pedido';
@@ -361,6 +364,10 @@ export default function AdminPedidoDetailPage() {
 
           {/* Left column — details */}
           <div>
+            <Section title="🧮 Contas do orçamento (só admin)">
+              <ContasOrcamento pedidoId={pedido.id} referencia={pedido.referencia}
+                onUsarTotal={valor => setPrecoContas(p => ({ valor, vez: (p?.vez ?? 0) + 1 }))} />
+            </Section>
             <Section title="Notas e comunicação">
               <NotasPedido pedidoId={pedido.id} emailCliente={pedido.contacto_email} atualizar={versaoNotas} />
             </Section>
@@ -459,7 +466,8 @@ export default function AdminPedidoDetailPage() {
             )}
             <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: '24px', position: 'sticky', top: 24 }}>
               <h3 style={{ margin: '0 0 20px', fontSize: 16, fontWeight: 700 }}>Enviar orçamento</h3>
-              <QuoteForm pedido={pedido} onSent={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
+              <QuoteForm pedido={pedido} precoContas={precoContas} onSent={() => { fetchPedido(); setVersaoNotas(v => v + 1); }} />
+              {precoContas && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#86efac' }}>Preço preenchido com o total das contas ({precoContas.valor.toFixed(2).replace('.', ',')} €). O cliente vê só este total.</p>}
             </div>
           </div>
         </div>
