@@ -15,13 +15,14 @@ import { confirmar, avisar } from '@/lib/admin/dialogo';
 
 type Linha = { id?: string; artigo_id: string | null; descricao: string | null; categoria: string | null; quantidade: number; total_cents: number; ordem: number; pedido_id: string | null };
 type Encomenda = {
-  id: string; fornecedor: string; referencia: string | null; data: string; estado: 'encomendada' | 'recebida' | 'cancelada';
+  id: string; fornecedor: string; referencia: string | null; data: string; estado: 'por_encomendar' | 'encomendada' | 'recebida' | 'cancelada';
   recebida_em: string | null; portes_cents: number; pago: boolean; pago_em: string | null;
   fatura_estado: FaturaEstado; fatura_numero: string | null; notas: string | null; created_at: string;
   prod_inv_encomenda_linhas: Linha[];
 };
 
 const ESTADO: Record<string, [string, string]> = {
+  por_encomendar: ['🔔 Por encomendar', '#f472b6'],
   encomendada: ['🕒 Pedido · a aguardar', '#fbbf24'],
   recebida: ['✅ Recebida', '#34d399'],
   cancelada: ['✖ Cancelada', '#94a3b8'],
@@ -53,9 +54,11 @@ export default function ComprasFornecedor({ artigos, onChange }: { artigos: Arti
   useEffect(() => { carregar(); }, [carregar]);
   const recarregar = () => { carregar(); onChange(); };
 
-  const vis = lista.filter(e => filtro === 'todas' || e.estado === 'encomendada' || !e.pago);
+  const vis = lista.filter(e => filtro === 'todas' || e.estado === 'por_encomendar' || e.estado === 'encomendada' || (e.estado !== 'cancelada' && !e.pago))
+    .sort((a, b) => Number(b.estado === 'por_encomendar') - Number(a.estado === 'por_encomendar'));
+  const porEncomendar = lista.filter(e => e.estado === 'por_encomendar');
   const porReceber = lista.filter(e => e.estado === 'encomendada');
-  const porPagar = lista.filter(e => e.estado !== 'cancelada' && !e.pago);
+  const porPagar = lista.filter(e => e.estado !== 'cancelada' && e.estado !== 'por_encomendar' && !e.pago);
 
   return (
     <>
@@ -74,6 +77,14 @@ export default function ComprasFornecedor({ artigos, onChange }: { artigos: Arti
         </>}
       </div>
 
+      {porEncomendar.length > 0 && (
+        <div style={{ ...s.card, padding: '12px 16px', marginBottom: 16, borderColor: 'rgba(244,114,182,0.5)', background: 'rgba(244,114,182,0.08)' }}>
+          <b style={{ color: '#f472b6' }}>🔔 {porEncomendar.length} pedido(s) a fornecedor por fazer</b>
+          <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 4 }}>
+            Criados por orçamentos aceites: {porEncomendar.map(e => e.fornecedor).join(', ')}. Abre cada um, confirma preços e, depois de encomendares, carrega em “Já encomendei”.
+          </div>
+        </div>
+      )}
       {erro && <p style={{ color: '#f87171', fontSize: 13 }}>Erro: {erro}</p>}
       {nova && <FormEncomenda key={nova} modoInicial={nova} artigos={artigos} pedidos={pedidos} fornecedores={[...new Set([...base, ...artigos.map(a => a.fornecedor), ...lista.map(e => e.fornecedor)].filter(Boolean) as string[])]} onDone={() => { setNovaModo(''); recarregar(); }} />}
 
@@ -84,7 +95,7 @@ export default function ComprasFornecedor({ artigos, onChange }: { artigos: Arti
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {vis.map(e => (
-            <div key={e.id} style={{ ...s.card, padding: 16, borderColor: e.estado === 'encomendada' ? 'rgba(251,191,36,0.35)' : '#1e293b' }}>
+            <div key={e.id} style={{ ...s.card, padding: 16, borderColor: e.estado === 'por_encomendar' ? 'rgba(244,114,182,0.5)' : e.estado === 'encomendada' ? 'rgba(251,191,36,0.35)' : '#1e293b' }}>
               <div onClick={() => setAberta(aberta === e.id ? null : e.id)}
                 style={{ display: 'grid', gridTemplateColumns: '1fr 140px 120px 110px 120px 20px', gap: 12, alignItems: 'center', cursor: 'pointer' }}>
                 <div>
@@ -145,7 +156,8 @@ function Detalhe({ enc, artigos, pedidos, onChange }: { enc: Encomenda; artigos:
     }, '✓ Atualizado');
   }
 
-  if (editar && enc.estado === 'encomendada') {
+  const [refForn, setRefForn] = useState(enc.referencia ?? '');
+  if (editar && (enc.estado === 'encomendada' || enc.estado === 'por_encomendar')) {
     return <div style={{ marginTop: 14 }}><FormEncomenda modoInicial="pedido" artigos={artigos} pedidos={pedidos} fornecedores={[]} existente={enc} onDone={() => { setEditar(false); onChange(); }} /></div>;
   }
 
@@ -178,6 +190,29 @@ function Detalhe({ enc, artigos, pedidos, onChange }: { enc: Encomenda; artigos:
       {enc.notas && <p style={{ fontSize: 13, color: '#cbd5e1', margin: '0 0 12px' }}>📝 {enc.notas}</p>}
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        {enc.estado === 'por_encomendar' && (
+          <>
+            <div><label style={s.label}>Data da encomenda</label><input type="date" value={dataRec} onChange={e => setDataRec(e.target.value)} style={{ ...s.input, width: 160 }} /></div>
+            <div><label style={s.label}>Nº encomenda no fornecedor</label><input value={refForn} onChange={e => setRefForn(e.target.value)} placeholder="opcional" style={{ ...s.input, width: 170 }} /></div>
+            <button style={{ ...s.btn, background: '#b45309' }} disabled={busy}
+              onClick={() => correr(() => supabase.rpc('confirmar_encomenda_fornecedor', { p_id: enc.id, p_data: dataRec, p_referencia: refForn }), '✓ Encomendado — a reparação passa a “a aguardar peças”')}>
+              📦 Já encomendei
+            </button>
+            <button style={{ ...s.btn, background: '#15803d' }} disabled={busy} title="Compraste numa loja e já tens as peças: entra logo no stock"
+              onClick={() => correr(async () => {
+                const r1 = await supabase.rpc('confirmar_encomenda_fornecedor', { p_id: enc.id, p_data: dataRec, p_referencia: refForn });
+                if (r1.error) return r1;
+                return supabase.rpc('receber_encomenda_fornecedor', { p_id: enc.id, p_data: dataRec });
+              }, '✓ Comprado e recebido — stock e reparação atualizados')}>
+              🛒 Já comprei e tenho cá
+            </button>
+            <button style={s.btnGhost} onClick={() => setEditar(true)}>Editar</button>
+            <button style={s.btnDanger} disabled={busy}
+              onClick={async () => { if (await confirmar('Cancelar este pedido por encomendar?')) correr(() => supabase.from('prod_inv_encomendas').update({ estado: 'cancelada' }).eq('id', enc.id), '✓ Cancelado'); }}>
+              Cancelar
+            </button>
+          </>
+        )}
         {enc.estado === 'encomendada' && (
           <>
             <div><label style={s.label}>Data de receção</label><input type="date" value={dataRec} onChange={e => setDataRec(e.target.value)} style={{ ...s.input, width: 160 }} /></div>
@@ -233,7 +268,7 @@ function Detalhe({ enc, artigos, pedidos, onChange }: { enc: Encomenda; artigos:
 }
 
 // ─── Criar / editar encomenda ───────────────────────────────────────────────
-type LinhaForm = { artigo: string; descricao: string; categoria: string; quantidade: string; total: string;
+type LinhaForm = { id?: string; artigo: string; descricao: string; categoria: string; quantidade: string; total: string;
   novoNome: string; novaCategoria: string; novaUnidade: string; pedido: string };
 const LINHA_VAZIA: LinhaForm = { artigo: '', descricao: '', categoria: 'outro', quantidade: '', total: '', novoNome: '', novaCategoria: 'peca_reparacao', novaUnidade: 'un', pedido: '' };
 
@@ -250,7 +285,7 @@ function FormEncomenda({ artigos, pedidos, fornecedores, existente, modoInicial,
   });
   const [linhas, setLinhas] = useState<LinhaForm[]>(existente
     ? [...existente.prod_inv_encomenda_linhas].sort((a, b) => a.ordem - b.ordem).map(l => ({
-        ...LINHA_VAZIA, artigo: l.artigo_id ?? '__despesa', descricao: l.descricao ?? '', categoria: l.categoria ?? 'outro',
+        ...LINHA_VAZIA, id: l.id, artigo: l.artigo_id ?? '__despesa', descricao: l.descricao ?? '', categoria: l.categoria ?? 'outro',
         quantidade: String(l.quantidade), total: String(l.total_cents / 100), pedido: l.pedido_id ?? '',
       }))
     : [{ ...LINHA_VAZIA }]);
@@ -293,17 +328,32 @@ function FormEncomenda({ artigos, pedidos, fornecedores, existente, modoInicial,
     if (encId) {
       const { error } = await supabase.from('prod_inv_encomendas').update(dados).eq('id', encId);
       if (error) { setBusy(false); setMsg('Erro: ' + error.message); return; }
-      await supabase.from('prod_inv_encomenda_linhas').delete().eq('encomenda_id', encId);
     } else {
       const { data, error } = await supabase.from('prod_inv_encomendas').insert(dados).select('id').single();
       if (error || !data) { setBusy(false); setMsg('Erro: ' + (error?.message ?? '')); return; }
       encId = data.id;
     }
-    const { error: lErr } = await supabase.from('prod_inv_encomenda_linhas').insert(validas.map((l, i) => ({
+    // Linhas existentes são atualizadas no sítio (mantêm o id, que as contas dos orçamentos usam);
+    // as removidas apagam-se e as novas inserem-se.
+    const linhaDados = (l: LinhaForm, i: number) => ({
       encomenda_id: encId, artigo_id: ids[i], descricao: l.descricao.trim() || null,
       categoria: ids[i] ? null : l.categoria, quantidade: paraNum(l.quantidade), total_cents: paraCents(l.total), ordem: i,
       pedido_id: l.pedido || null,
-    })));
+    });
+    let lErr: { message: string } | null = null;
+    if (existente) {
+      const manter = validas.map(l => l.id).filter(Boolean) as string[];
+      const apagar = existente.prod_inv_encomenda_linhas.map(l => l.id).filter((id): id is string => !!id && !manter.includes(id));
+      if (apagar.length) lErr = (await supabase.from('prod_inv_encomenda_linhas').delete().in('id', apagar)).error;
+      for (const [i, l] of validas.entries()) {
+        if (lErr) break;
+        lErr = l.id
+          ? (await supabase.from('prod_inv_encomenda_linhas').update(linhaDados(l, i)).eq('id', l.id)).error
+          : (await supabase.from('prod_inv_encomenda_linhas').insert(linhaDados(l, i))).error;
+      }
+    } else {
+      lErr = (await supabase.from('prod_inv_encomenda_linhas').insert(validas.map(linhaDados))).error;
+    }
     if (lErr) { setBusy(false); setMsg('Erro nas linhas: ' + lErr.message); return; }
     // Compra: já está em casa → dá entrada no stock agora. Pedido: reparações ligadas → a aguardar peças.
     const r = modo === 'compra' && !existente
