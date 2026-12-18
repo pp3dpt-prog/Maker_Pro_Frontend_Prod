@@ -3,7 +3,8 @@
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
-import { ehPerfilMarca, PERFIL_PRINCIPAL } from '@/lib/perfis-marca';
+import { ehPerfilMarca, nomePerfil, PERFIL_PRINCIPAL } from '@/lib/perfis-marca';
+import { perfilConfigurado } from '@/lib/meta';
 
 async function assertAdmin() {
   const supabase = await createClient();
@@ -27,8 +28,18 @@ export async function POST(request: Request) {
   const { produto_id, legenda, imagens, canal, agendado_para, video_url, abordagem, perfis, legendas_perfis } = await request.json();
 
   // Perfis de marca onde publicar (PP3D, PPtronica…). Sem nada, fica só na PP3D, como antes.
-  const perfisOk: string[] = Array.isArray(perfis) ? [...new Set(perfis.filter(ehPerfilMarca))] : [PERFIL_PRINCIPAL];
-  if (perfisOk.length === 0) return NextResponse.json({ error: 'Escolhe pelo menos um perfil.' }, { status: 400 });
+  const pedidos = Array.isArray(perfis) ? [...new Set(perfis.filter(ehPerfilMarca))] : [PERFIL_PRINCIPAL];
+  // Perfis extra sem credenciais da Meta configuradas (ex.: PPtronica antes de pôr as env vars
+  // na Vercel) ficam de fora, para o post não falhar por causa deles.
+  const ignorados = pedidos.filter(p => p !== PERFIL_PRINCIPAL && !perfilConfigurado(p));
+  const perfisOk: string[] = pedidos.filter(p => !ignorados.includes(p));
+  if (perfisOk.length === 0) {
+    return NextResponse.json({
+      error: ignorados.length
+        ? `O perfil ${ignorados.map(nomePerfil).join(', ')} ainda não está ligado à Meta (faltam as variáveis na Vercel).`
+        : 'Escolhe pelo menos um perfil.',
+    }, { status: 400 });
+  }
   const legendasOk: Record<string, string> = {};
   if (legendas_perfis && typeof legendas_perfis === 'object') {
     for (const [k, v] of Object.entries(legendas_perfis)) {
@@ -69,5 +80,8 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, post: data });
+  const aviso = ignorados.length
+    ? `Não sai em ${ignorados.map(nomePerfil).join(', ')}: perfil ainda não ligado à Meta (faltam as variáveis na Vercel).`
+    : undefined;
+  return NextResponse.json({ ok: true, post: data, ...(aviso ? { aviso } : {}) });
 }

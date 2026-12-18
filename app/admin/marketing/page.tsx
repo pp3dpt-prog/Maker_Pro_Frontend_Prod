@@ -264,7 +264,7 @@ function CriarPublicacao() {
     }
     setStatus('loading'); setMsg('');
     try {
-      const { post } = await chamar('/api/admin/marketing/criar-post', {
+      const { post, aviso } = await chamar('/api/admin/marketing/criar-post', {
         produto_id: produtoId || null,
         legenda,
         imagens: [imagemUrl],
@@ -280,12 +280,13 @@ function CriarPublicacao() {
         // Reel do Instagram ainda a processar na Meta: o cron termina a publicação.
         if (r?.pendente) textoOk = r.mensagem ?? 'O Instagram ainda está a processar o vídeo — o Reel é publicado automaticamente daqui a pouco.';
       }
+      if (aviso) textoOk += ` ${aviso}`;
       setStatus('success');
       setMsg(textoOk);
+      setTimeout(() => setStatus('idle'), aviso ? 9000 : 3000);
       setLegenda(''); setImagemUrl(''); setProdutoId(''); setAgendarPara('');
       setVideoUrl(''); setInfoVideo(null); setVideoMsg(null);
       setLegendaPPtronica(''); setTextoProprioPPtronica(false);
-      setTimeout(() => setStatus('idle'), 3000);
     } catch (e: any) {
       setStatus('error'); setMsg(e.message);
     }
