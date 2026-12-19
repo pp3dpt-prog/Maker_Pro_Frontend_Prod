@@ -125,6 +125,50 @@ export async function publicarInstagram(legenda: string, imagemUrl: string, perf
   return { mediaId: publicado.id };
 }
 
+// ── Carrossel (2 a 10 imagens) ──────────────────────────────────────────────
+
+export const MAX_IMAGENS_CARROSSEL = 10;
+
+// Facebook: cada foto é carregada sem publicar e depois junta-se tudo num só post.
+export async function publicarFacebookCarrossel(texto: string, imagensUrl: string[], perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ postId: string }> {
+  const pageId = pageIdDe(perfil);
+  const token = await tokenDaPagina(perfil);
+
+  const fotos: string[] = [];
+  for (const url of imagensUrl.slice(0, MAX_IMAGENS_CARROSSEL)) {
+    const json = await graphFetch(`/${pageId}/photos`, { url, published: 'false' }, 'POST', token);
+    fotos.push(json.id);
+  }
+
+  const params: Record<string, string> = { message: texto };
+  fotos.forEach((id, i) => { params[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id }); });
+  const json = await graphFetch(`/${pageId}/feed`, params, 'POST', token);
+  return { postId: json.id };
+}
+
+// Instagram: um container por imagem (is_carousel_item), depois o container CAROUSEL, depois publicar.
+export async function publicarInstagramCarrossel(legenda: string, imagensUrl: string[], perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
+  const igUserId = igUserIdDe(perfil);
+  const token = pageToken(perfil);
+
+  const filhos: string[] = [];
+  for (const url of imagensUrl.slice(0, MAX_IMAGENS_CARROSSEL)) {
+    const c = await graphFetch(`/${igUserId}/media`, { image_url: url, is_carousel_item: 'true' }, 'POST', token);
+    filhos.push(c.id);
+  }
+  for (const id of filhos) await esperarContainerInstagram(id, token);
+
+  const carrossel = await graphFetch(`/${igUserId}/media`, {
+    media_type: 'CAROUSEL',
+    children: filhos.join(','),
+    caption: legenda,
+  }, 'POST', token);
+  await esperarContainerInstagram(carrossel.id, token);
+
+  const publicado = await graphFetch(`/${igUserId}/media_publish`, { creation_id: carrossel.id }, 'POST', token);
+  return { mediaId: publicado.id };
+}
+
 async function esperarContainerInstagram(containerId: string, token: string, limiteMs = 40_000) {
   const inicio = Date.now();
   let intervaloMs = 1_500;

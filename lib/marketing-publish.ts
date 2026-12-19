@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   publicarFacebook, publicarInstagram, MetaApiError,
+  publicarFacebookCarrossel, publicarInstagramCarrossel,
   publicarReelFacebook, criarContainerReelInstagram, estadoContainerInstagram, publicarContainerInstagram,
 } from '@/lib/meta';
 import { ehPerfilMarca, nomePerfil, PERFIL_PRINCIPAL, type PerfilMarca, type PublicacaoPerfil } from '@/lib/perfis-marca';
@@ -25,7 +26,10 @@ export async function publicarPostMarketing(admin: SupabaseClient, postId: strin
   if (error || !post) return { ok: false, error: 'Post não encontrado.' };
 
   const videoUrl: string | null = post.video_url ?? null;
-  const imagemPrincipal: string | undefined = post.imagens?.[0];
+  const imagens: string[] = Array.isArray(post.imagens) ? post.imagens.filter((u: unknown) => typeof u === 'string' && u) : [];
+  const imagemPrincipal: string | undefined = imagens[0];
+  // Com 2+ imagens (e sem vídeo) sai como carrossel.
+  const carrossel = !videoUrl && imagens.length > 1;
   if (!videoUrl && !imagemPrincipal) return { ok: false, error: 'Post sem imagem nem vídeo.' };
 
   const perfis: PerfilMarca[] = Array.isArray(post.perfis) && post.perfis.length
@@ -71,7 +75,9 @@ export async function publicarPostMarketing(admin: SupabaseClient, postId: strin
       if (querFacebook && !e.meta_post_id) {
         e.meta_post_id = videoUrl
           ? (await publicarReelFacebook(legenda, videoUrl, perfil)).videoId
-          : (await publicarFacebook(legenda, imagemPrincipal!, perfil)).postId;
+          : carrossel
+            ? (await publicarFacebookCarrossel(legenda, imagens, perfil)).postId
+            : (await publicarFacebook(legenda, imagemPrincipal!, perfil)).postId;
         await gravarPerfil(perfil);
       }
 
@@ -90,7 +96,9 @@ export async function publicarPostMarketing(admin: SupabaseClient, postId: strin
             e.meta_post_id_ig = st === 'publicado' ? e.meta_container_ig : (await publicarContainerInstagram(e.meta_container_ig, perfil)).mediaId;
           }
         } else {
-          e.meta_post_id_ig = (await publicarInstagram(legenda, imagemPrincipal!, perfil)).mediaId;
+          e.meta_post_id_ig = carrossel
+            ? (await publicarInstagramCarrossel(legenda, imagens, perfil)).mediaId
+            : (await publicarInstagram(legenda, imagemPrincipal!, perfil)).mediaId;
         }
       }
 

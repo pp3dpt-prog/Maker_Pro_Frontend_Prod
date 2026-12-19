@@ -10,6 +10,7 @@ import type { PerfilMarca } from '@/lib/perfis-marca';
 import {
   Megaphone, Send, Clock, TrendingUp, Rocket, Pause, Play, Package, ImagePlus, Sparkles,
   RefreshCw, ExternalLink, Trophy, Download, Film, Loader2, Pencil, XCircle, Trash2,
+  ChevronLeft, ChevronRight, Replace, X,
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -632,7 +633,51 @@ function Fila() {
   const [aEditar, setAEditar] = useState<string | null>(null);
   const [legendaEd, setLegendaEd] = useState('');
   const [quandoEd, setQuandoEd] = useState('');
+  const [imagensEd, setImagensEd] = useState<string[]>([]);
+  const [aCarregarImg, setACarregarImg] = useState(false);
   const [aGuardar, setAGuardar] = useState(false);
+  const inputAdicionarRef = useRef<HTMLInputElement>(null);
+  const inputTrocarRef = useRef<HTMLInputElement>(null);
+  const [indiceTrocar, setIndiceTrocar] = useState<number | null>(null);
+  const MAX_IMAGENS = 10; // limite do carrossel do Instagram/Facebook
+
+  async function enviarImagem(file: File): Promise<string> {
+    const image_base64 = await resizeImageToBase64(file);
+    const { url } = await chamar('/api/admin/loja/upload', { image_base64, pasta: 'marketing' });
+    return url;
+  }
+
+  async function adicionarImagens(files: FileList | null) {
+    if (!files?.length) return;
+    const lista = Array.from(files).slice(0, MAX_IMAGENS - imagensEd.length);
+    if (!lista.length) { alert(`Máximo de ${MAX_IMAGENS} imagens por publicação.`); return; }
+    setACarregarImg(true);
+    try {
+      const urls: string[] = [];
+      for (const f of lista) urls.push(await enviarImagem(f));
+      setImagensEd(prev => [...prev, ...urls].slice(0, MAX_IMAGENS));
+    } catch (e: any) { alert(e.message); }
+    setACarregarImg(false);
+  }
+
+  async function trocarImagem(file: File | undefined) {
+    if (!file || indiceTrocar === null) return;
+    setACarregarImg(true);
+    try {
+      const url = await enviarImagem(file);
+      setImagensEd(prev => prev.map((u, i) => i === indiceTrocar ? url : u));
+    } catch (e: any) { alert(e.message); }
+    setACarregarImg(false);
+    setIndiceTrocar(null);
+  }
+
+  function moverImagem(i: number, d: -1 | 1) {
+    setImagensEd(prev => {
+      const j = i + d;
+      if (j < 0 || j >= prev.length) return prev;
+      const n = [...prev]; [n[i], n[j]] = [n[j], n[i]]; return n;
+    });
+  }
 
   function paraInputLocal(iso: string | null): string {
     if (!iso) return '';
@@ -645,14 +690,17 @@ function Fila() {
     setAEditar(post.id);
     setLegendaEd(post.legenda);
     setQuandoEd(paraInputLocal(post.agendado_para));
+    setImagensEd(Array.isArray(post.imagens) ? post.imagens.filter(Boolean) : []);
   }
 
   async function guardarEdicao(id: string) {
     if (!legendaEd.trim()) { alert('A legenda não pode ficar vazia.'); return; }
     if (quandoEd && new Date(quandoEd).getTime() <= Date.now()) { alert('Escolhe uma data no futuro.'); return; }
+    if (imagensEd.length === 0) { alert('A publicação precisa de pelo menos uma imagem.'); return; }
     setAGuardar(true);
     const { error } = await supabase.from('prod_marketing_posts').update({
       legenda: legendaEd,
+      imagens: imagensEd,
       agendado_para: quandoEd ? new Date(quandoEd).toISOString() : null,
       estado: quandoEd ? 'agendado' : 'rascunho',
       erro: null,
@@ -725,12 +773,41 @@ function Fila() {
 
           {aEditar === post.id && (
             <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ fontSize: 12, color: '#8a96aa' }}>
+                {post.video_url ? 'Capa do Reel (só aparece aqui no admin)' : `Imagens (${imagensEd.length}/${MAX_IMAGENS})${imagensEd.length > 1 ? ' — sai como carrossel, pela ordem abaixo' : ''}`}
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {imagensEd.map((url, i) => (
+                  <div key={url + i} style={{ position: 'relative', width: 96 }}>
+                    <img src={url} alt="" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: i === 0 ? '2px solid #159AE3' : '1px solid #1e293b' }} />
+                    {i === 0 && imagensEd.length > 1 && <span style={{ position: 'absolute', top: 4, left: 4, fontSize: 10, background: '#159AE3', color: '#fff', borderRadius: 4, padding: '1px 5px' }}>1.ª</span>}
+                    <button title="Remover" onClick={() => setImagensEd(prev => prev.filter((_, j) => j !== i))}
+                      style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.7)', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', padding: 2, display: 'flex' }}><X size={12} /></button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+                      <button title="Mover para a esquerda" disabled={i === 0} onClick={() => moverImagem(i, -1)} style={{ ...s.btnGhost, padding: '2px 6px', opacity: i === 0 ? 0.3 : 1 }}><ChevronLeft size={12} /></button>
+                      <button title="Trocar imagem" disabled={aCarregarImg} onClick={() => { setIndiceTrocar(i); inputTrocarRef.current?.click(); }} style={{ ...s.btnGhost, padding: '2px 6px' }}><Replace size={12} /></button>
+                      <button title="Mover para a direita" disabled={i === imagensEd.length - 1} onClick={() => moverImagem(i, 1)} style={{ ...s.btnGhost, padding: '2px 6px', opacity: i === imagensEd.length - 1 ? 0.3 : 1 }}><ChevronRight size={12} /></button>
+                    </div>
+                  </div>
+                ))}
+                {(post.video_url ? imagensEd.length === 0 : imagensEd.length < MAX_IMAGENS) && (
+                  <button disabled={aCarregarImg} onClick={() => inputAdicionarRef.current?.click()}
+                    style={{ width: 96, height: 96, borderRadius: 8, border: '1px dashed #334155', background: '#0a1120', color: '#8a96aa', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 11 }}>
+                    {aCarregarImg ? <Loader2 size={18} className="animate-spin" /> : <ImagePlus size={18} />}
+                    {aCarregarImg ? 'A carregar…' : 'Adicionar'}
+                  </button>
+                )}
+              </div>
+              <input ref={inputAdicionarRef} type="file" accept="image/*" multiple={!post.video_url} hidden
+                onChange={e => { adicionarImagens(e.target.files); e.target.value = ''; }} />
+              <input ref={inputTrocarRef} type="file" accept="image/*" hidden
+                onChange={e => { trocarImagem(e.target.files?.[0]); e.target.value = ''; }} />
               <label style={{ fontSize: 12, color: '#8a96aa' }}>Legenda</label>
               <textarea value={legendaEd} onChange={e => setLegendaEd(e.target.value)} rows={6} style={{ ...s.input, resize: 'vertical', fontFamily: 'inherit' }} />
               <label style={{ fontSize: 12, color: '#8a96aa' }}>Agendar para (deixa vazio para guardar como rascunho)</label>
               <input type="datetime-local" value={quandoEd} onChange={e => setQuandoEd(e.target.value)} style={s.input} />
               <div style={{ display: 'flex', gap: 8 }}>
-                <button style={s.btn} disabled={aGuardar} onClick={() => guardarEdicao(post.id)}>{aGuardar ? 'A guardar…' : 'Guardar alterações'}</button>
+                <button style={s.btn} disabled={aGuardar || aCarregarImg} onClick={() => guardarEdicao(post.id)}>{aGuardar ? 'A guardar…' : 'Guardar alterações'}</button>
                 <button style={s.btnGhost} onClick={() => setAEditar(null)}>Fechar</button>
               </div>
             </div>
