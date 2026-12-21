@@ -29,7 +29,7 @@ export async function GET() {
 
   const [{ data: posts }, { data: ads }] = await Promise.all([
     admin.from('prod_marketing_posts')
-      .select('id, legenda, imagens, video_url, abordagem, canal, estado, erro, agendado_para, publicado_em, created_at, meta_post_id, meta_post_id_ig, meta_container_ig')
+      .select('id, legenda, imagens, video_url, abordagem, canal, estado, erro, agendado_para, publicado_em, created_at, meta_post_id, meta_post_id_ig, meta_container_ig, perfis, publicacoes_perfis')
       .neq('estado', 'rascunho')
       .or(`publicado_em.gte.${desde},and(publicado_em.is.null,created_at.gte.${desde})`)
       .order('created_at', { ascending: false })
@@ -43,7 +43,7 @@ export async function GET() {
 
   const postsOut = await emLotes(posts ?? [], 4, async (p) => {
     // Consulta a Meta e grava no histórico permanente (prod_marketing_metricas).
-    const { instagram, facebook } = await recolherMetricasPost(admin, p);
+    const { instagram, facebook, porPerfil } = await recolherMetricasPost(admin, p);
 
     return {
       id: p.id,
@@ -58,6 +58,8 @@ export async function GET() {
       publicado_em: p.publicado_em,
       instagram,
       facebook,
+      // Estado e números em cada marca onde saiu (PP3D, PPtronica…).
+      perfis: porPerfil,
     };
   });
 

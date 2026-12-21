@@ -6,7 +6,7 @@ import { resizeImageToBase64 } from '@/lib/imageResize';
 import ReelsIA from '@/components/admin/campanhas/ReelsIA';
 import Concorrencia from '@/components/admin/marketing/Concorrencia';
 import SeletorPerfis, { BadgesPerfis, TODOS_PERFIS } from '@/components/admin/marketing/SeletorPerfis';
-import type { PerfilMarca } from '@/lib/perfis-marca';
+import { PERFIS_MARCA, nomePerfil, type PerfilMarca } from '@/lib/perfis-marca';
 import {
   Megaphone, Send, Clock, TrendingUp, Rocket, Pause, Play, Package, ImagePlus, Sparkles,
   RefreshCw, ExternalLink, Trophy, Download, Film, Loader2, Pencil, XCircle, Trash2,
@@ -1033,6 +1033,7 @@ interface PostEstado {
   id: string; legenda: string; thumb: string | null; video_url: string | null; abordagem: string | null;
   canal: string; estado: string; erro: string | null; agendado_para: string | null; publicado_em: string | null;
   instagram: EstadoRede | null; facebook: EstadoRede | null;
+  perfis?: { perfil: string; instagram: EstadoRede | null; facebook: EstadoRede | null }[];
 }
 interface AdEstado {
   id: string; post_id: string; nome: string; estado: string; orcamento_diario_cents: number;
@@ -1094,6 +1095,19 @@ function ChipRede({ nome, r }: { nome: string; r: EstadoRede }) {
   );
 }
 
+/** Uma entrada por rede e marca onde o post saiu (o nome leva a marca quando há mais do que uma). */
+function redesDoPost(p: PostEstado): { chave: string; nome: string; r: EstadoRede }[] {
+  const perfis = p.perfis?.length ? p.perfis : [{ perfil: 'pp3d', instagram: p.instagram, facebook: p.facebook }];
+  const comMarca = perfis.length > 1 || perfis[0].perfil !== 'pp3d';
+  const out: { chave: string; nome: string; r: EstadoRede }[] = [];
+  for (const x of perfis) {
+    const marca = comMarca ? ` · ${nomePerfil(x.perfil)}` : '';
+    if (x.instagram) out.push({ chave: `${x.perfil}-ig`, nome: `Instagram${marca}`, r: x.instagram });
+    if (x.facebook) out.push({ chave: `${x.perfil}-fb`, nome: `Facebook${marca}`, r: x.facebook });
+  }
+  return out;
+}
+
 function EstadoPlataformas({ onAtualizado }: { onAtualizado?: () => void }) {
   // Em ref para o carregar() não mudar a cada render do pai (evita ciclo de pedidos).
   const onAtualizadoRef = useRef(onAtualizado);
@@ -1117,8 +1131,8 @@ function EstadoPlataformas({ onAtualizado }: { onAtualizado?: () => void }) {
 
   const resumo = (() => {
     const c = { publicado: 0, a_processar: 0, erro: 0, removido: 0 };
-    for (const p of dados?.posts ?? []) for (const r of [p.instagram, p.facebook]) {
-      if (r && r.estado in c) c[r.estado as keyof typeof c]++;
+    for (const p of dados?.posts ?? []) for (const x of redesDoPost(p)) {
+      if (x.r.estado in c) c[x.r.estado as keyof typeof c]++;
     }
     return c;
   })();
@@ -1165,8 +1179,7 @@ function EstadoPlataformas({ onAtualizado }: { onAtualizado?: () => void }) {
                     <p style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.legenda}</p>
                     {p.erro && <p style={{ fontSize: 11, color: '#f87171', marginBottom: 6 }}>Último erro: {p.erro}</p>}
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      {p.instagram && <ChipRede nome="Instagram" r={p.instagram} />}
-                      {p.facebook && <ChipRede nome="Facebook" r={p.facebook} />}
+                      {redesDoPost(p).map(x => <ChipRede key={x.chave} nome={x.nome} r={x.r} />)}
                     </div>
                   </div>
                 </div>
@@ -1211,7 +1224,7 @@ function EstadoPlataformas({ onAtualizado }: { onAtualizado?: () => void }) {
 // ── Analytics: histórico de todos os tempos + melhores resultados ───────────
 
 interface LinhaHistorico {
-  post_id: string; plataforma: 'instagram' | 'facebook'; estado: string | null; link: string | null;
+  post_id: string; perfil: string; plataforma: 'instagram' | 'facebook'; estado: string | null; link: string | null;
   visualizacoes: number; alcance: number; gostos: number; comentarios: number; guardados: number; partilhas: number;
   arquivado_em: string | null;
   legenda: string; thumb: string | null; video: boolean; abordagem: string | null; publicado_em: string | null;
@@ -1291,9 +1304,9 @@ function TabelaComparacao({ titulo, grupos }: { titulo: string; grupos: ReturnTy
 
 function exportarCsv(linhas: LinhaHistorico[], ads: AdHistorico[]) {
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const cab = ['data', 'rede', 'formato', 'abordagem', 'legenda', 'vistas', 'alcance', 'gostos', 'comentarios', 'guardados', 'partilhas', 'interacoes', 'envolvimento', 'estado', 'link'];
+  const cab = ['data', 'marca', 'rede', 'formato', 'abordagem', 'legenda', 'vistas', 'alcance', 'gostos', 'comentarios', 'guardados', 'partilhas', 'interacoes', 'envolvimento', 'estado', 'link'];
   const rows = linhas.map(l => [
-    l.publicado_em ?? '', l.plataforma, l.video ? 'reel' : 'imagem', l.abordagem ?? '', l.legenda,
+    l.publicado_em ?? '', nomePerfil(l.perfil), l.plataforma, l.video ? 'reel' : 'imagem', l.abordagem ?? '', l.legenda,
     l.visualizacoes, l.alcance, l.gostos, l.comentarios, l.guardados, l.partilhas, l.interacoes,
     l.taxa == null ? '' : l.taxa.toFixed(4), l.estado ?? '', l.link ?? '',
   ]);
@@ -1315,13 +1328,14 @@ function HistoricoMetricas() {
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState('');
   const [rede, setRede] = useState<'todas' | 'instagram' | 'facebook'>('todas');
+  const [marca, setMarca] = useState<string>('todas');
   const [ord, setOrd] = useState<{ k: ColunaOrd; desc: boolean }>({ k: 'publicado_em', desc: true });
 
   useEffect(() => {
     (async () => {
       const [{ data: m, error: e1 }, { data: a }] = await Promise.all([
         supabase.from('prod_marketing_metricas')
-          .select('post_id, plataforma, estado, link, visualizacoes, alcance, gostos, comentarios, guardados, partilhas, arquivado_em, prod_marketing_posts!inner(legenda, imagens, video_url, abordagem, publicado_em)'),
+          .select('post_id, perfil, plataforma, estado, link, visualizacoes, alcance, gostos, comentarios, guardados, partilhas, arquivado_em, prod_marketing_posts!inner(legenda, imagens, video_url, abordagem, publicado_em)'),
         supabase.from('prod_marketing_ads')
           .select('id, nome, estado, gasto_real_cents, impressoes, alcance, cliques, created_at')
           .neq('estado', 'rascunho')
@@ -1333,6 +1347,7 @@ function HistoricoMetricas() {
         const interacoes = (r.gostos ?? 0) + (r.comentarios ?? 0) + (r.guardados ?? 0) + (r.partilhas ?? 0);
         return {
           ...r,
+          perfil: r.perfil ?? 'pp3d',
           legenda: p?.legenda ?? '', thumb: p?.imagens?.[0] ?? null, video: !!p?.video_url, abordagem: p?.abordagem ?? null, publicado_em: p?.publicado_em ?? null,
           interacoes, taxa: r.alcance > 0 ? interacoes / r.alcance : null,
         } as LinhaHistorico;
@@ -1342,7 +1357,8 @@ function HistoricoMetricas() {
     })();
   }, []);
 
-  const visiveis = linhas
+  const daMarca = linhas.filter(l => marca === 'todas' || l.perfil === marca);
+  const visiveis = daMarca
     .filter(l => rede === 'todas' || l.plataforma === rede)
     .sort((a, b) => {
       const va = ord.k === 'publicado_em' ? (a.publicado_em ?? '') : (a[ord.k] ?? -1);
@@ -1355,13 +1371,14 @@ function HistoricoMetricas() {
   const totalInter = total('interacoes');
 
   // ── Melhores resultados ──
-  const comAlcance = linhas.filter(l => l.alcance >= ALCANCE_MINIMO_RANKING && l.taxa != null);
+  const comAlcance = daMarca.filter(l => l.alcance >= ALCANCE_MINIMO_RANKING && l.taxa != null);
   const topEnvolvimento = [...comAlcance].sort((a, b) => (b.taxa ?? 0) - (a.taxa ?? 0)).slice(0, 5);
-  const topVistas = [...linhas].sort((a, b) => b.visualizacoes - a.visualizacoes).slice(0, 5);
-  const datado = linhas.filter(l => l.publicado_em);
-  const porRede = agrupar(linhas, l => (l.plataforma === 'instagram' ? 'Instagram' : 'Facebook'));
-  const porFormato = agrupar(linhas, l => (l.video ? 'Reel (vídeo)' : 'Imagem'));
-  const porAbordagem = agrupar(linhas, l => l.abordagem);
+  const topVistas = [...daMarca].sort((a, b) => b.visualizacoes - a.visualizacoes).slice(0, 5);
+  const datado = daMarca.filter(l => l.publicado_em);
+  const porMarca = agrupar(linhas, l => nomePerfil(l.perfil));
+  const porRede = agrupar(daMarca, l => (l.plataforma === 'instagram' ? 'Instagram' : 'Facebook'));
+  const porFormato = agrupar(daMarca, l => (l.video ? 'Reel (vídeo)' : 'Imagem'));
+  const porAbordagem = agrupar(daMarca, l => l.abordagem);
   const porDia = agrupar(datado, l => DIAS_SEMANA[new Date(l.publicado_em!).getDay()]);
   const porPeriodo = agrupar(datado, l => periodoDoDia(new Date(l.publicado_em!)));
 
@@ -1385,10 +1402,17 @@ function HistoricoMetricas() {
       <div style={s.card}>
         <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Trophy size={16} className="text-yellow-400" /> Melhores resultados (todos os tempos)
+          <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+            {[{ id: 'todas', nome: 'Todas as marcas' }, ...PERFIS_MARCA].map(m => (
+              <button key={m.id} onClick={() => setMarca(m.id)} style={{ ...(marca === m.id ? s.btn : s.btnGhost), padding: '5px 10px', fontSize: 12, fontWeight: 600 }}>
+                {m.nome}
+              </button>
+            ))}
+          </span>
         </h3>
         {erro && <p style={{ fontSize: 13, color: '#f87171', marginBottom: 12 }}>{erro}</p>}
-        {linhas.length === 0 ? (
-          <p style={{ color: '#64748b', fontSize: 13 }}>Ainda não há métricas guardadas. São gravadas sempre que carregas em “Atualizar” acima e todos os dias pelo cron.</p>
+        {daMarca.length === 0 ? (
+          <p style={{ color: '#64748b', fontSize: 13 }}>Ainda não há métricas guardadas{marca !== 'todas' ? ` da ${nomePerfil(marca)}` : ''}. São gravadas sempre que carregas em “Atualizar” acima e todos os dias pelo cron.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
             <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
@@ -1396,10 +1420,10 @@ function HistoricoMetricas() {
                 <h4 style={{ ...s.label, marginBottom: 6 }}>Maior envolvimento (alcance ≥ {ALCANCE_MINIMO_RANKING})</h4>
                 {topEnvolvimento.length === 0 ? <p style={{ color: '#64748b', fontSize: 12 }}>Ainda nenhum post com alcance suficiente.</p> :
                   topEnvolvimento.map((l, i) => (
-                    <p key={`${l.post_id}-${l.plataforma}`} style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <p key={`${l.post_id}-${l.perfil}-${l.plataforma}`} style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       <span style={{ color: i === 0 ? '#facc15' : '#8a96aa', fontWeight: 700 }}>{i + 1}.</span>{' '}
                       <strong style={{ color: '#facc15' }}>{pct(l.taxa)}</strong>{' '}
-                      <span style={{ color: '#64748b' }}>{l.plataforma === 'instagram' ? 'IG' : 'FB'}{l.video ? ' · Reel' : ''}</span>{' '}
+                      <span style={{ color: '#64748b' }}>{l.plataforma === 'instagram' ? 'IG' : 'FB'} · {nomePerfil(l.perfil)}{l.video ? ' · Reel' : ''}</span>{' '}
                       {l.link ? <a href={l.link} target="_blank" rel="noreferrer" style={{ color: '#cbd5e1' }}>{l.legenda.slice(0, 60)}</a> : l.legenda.slice(0, 60)}
                     </p>
                   ))}
@@ -1407,16 +1431,22 @@ function HistoricoMetricas() {
               <div style={{ flex: 1, minWidth: 280 }}>
                 <h4 style={{ ...s.label, marginBottom: 6 }}>Mais vistas</h4>
                 {topVistas.map((l, i) => (
-                  <p key={`${l.post_id}-${l.plataforma}`} style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <p key={`${l.post_id}-${l.perfil}-${l.plataforma}`} style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     <span style={{ color: i === 0 ? '#4ade80' : '#8a96aa', fontWeight: 700 }}>{i + 1}.</span>{' '}
                     <strong style={{ color: '#4ade80' }}>{fmt(l.visualizacoes)}</strong>{' '}
-                    <span style={{ color: '#64748b' }}>{l.plataforma === 'instagram' ? 'IG' : 'FB'}{l.video ? ' · Reel' : ''}</span>{' '}
+                    <span style={{ color: '#64748b' }}>{l.plataforma === 'instagram' ? 'IG' : 'FB'} · {nomePerfil(l.perfil)}{l.video ? ' · Reel' : ''}</span>{' '}
                     {l.link ? <a href={l.link} target="_blank" rel="noreferrer" style={{ color: '#cbd5e1' }}>{l.legenda.slice(0, 60)}</a> : l.legenda.slice(0, 60)}
                   </p>
                 ))}
               </div>
             </div>
 
+            {marca === 'todas' && (
+              <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                <TabelaComparacao titulo="Por marca" grupos={porMarca} />
+                <div style={{ flex: 1, minWidth: 280 }} />
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
               <TabelaComparacao titulo="Por rede" grupos={porRede} />
               <TabelaComparacao titulo="Por formato" grupos={porFormato} />
@@ -1462,7 +1492,7 @@ function HistoricoMetricas() {
               </tr></thead>
               <tbody>
                 {visiveis.map(l => (
-                  <tr key={`${l.post_id}-${l.plataforma}`} style={{ opacity: l.estado === 'removido' ? 0.55 : 1 }}>
+                  <tr key={`${l.post_id}-${l.perfil}-${l.plataforma}`} style={{ opacity: l.estado === 'removido' ? 0.55 : 1 }}>
                     <td style={{ ...td, textAlign: 'left', maxWidth: 260 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         {l.thumb && !l.video && <img src={l.thumb} alt="" style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 4 }} />}
@@ -1478,7 +1508,7 @@ function HistoricoMetricas() {
                       )}
                     </td>
                     <td style={td}>{l.publicado_em ? new Date(l.publicado_em).toLocaleDateString('pt-PT') : '—'}</td>
-                    <td style={td}>{l.plataforma === 'instagram' ? 'IG' : 'FB'}</td>
+                    <td style={td}>{l.plataforma === 'instagram' ? 'IG' : 'FB'} · {nomePerfil(l.perfil)}</td>
                     <td style={td}>{fmt(l.visualizacoes)}</td>
                     <td style={td}>{fmt(l.alcance)}</td>
                     <td style={td}>{fmt(l.gostos)}</td>

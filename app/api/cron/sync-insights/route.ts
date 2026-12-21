@@ -8,7 +8,7 @@
 //   • concorrentes ativos → publicações públicas, uma vez por semana (para ir criando histórico).
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-import { recolherMetricasPost, recolherMetricasAnuncio, DIAS_JANELA, DIAS_ARQUIVO } from '@/lib/marketing-metricas';
+import { recolherMetricasPost, recolherMetricasAnuncio, publicacoesDoPost, DIAS_JANELA, DIAS_ARQUIVO } from '@/lib/marketing-metricas';
 import { recolherConcorrente } from '@/lib/concorrencia';
 
 export const runtime = 'nodejs';
@@ -21,7 +21,7 @@ const admin = createAdmin(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-const CAMPOS_POST = 'id, canal, video_url, publicado_em, meta_post_id, meta_post_id_ig, meta_container_ig';
+const CAMPOS_POST = 'id, canal, video_url, publicado_em, meta_post_id, meta_post_id_ig, meta_container_ig, perfis, publicacoes_perfis';
 
 export async function GET(req: NextRequest) {
   const secret = req.headers.get('x-cron-secret') ?? req.nextUrl.searchParams.get('secret');
@@ -49,9 +49,13 @@ export async function GET(req: NextRequest) {
 
   const { data: jaArquivados } = await admin
     .from('prod_marketing_metricas')
-    .select('post_id')
+    .select('post_id, perfil')
     .not('arquivado_em', 'is', null);
-  const arquivados = new Set((jaArquivados ?? []).map(r => r.post_id));
+  // Um post só conta como arquivado quando já tem retrato final em todas as marcas onde saiu.
+  const arquivadosPerfil = new Set((jaArquivados ?? []).map(r => `${r.post_id}|${r.perfil ?? 'pp3d'}`));
+  const arquivados = new Set((antigos ?? [])
+    .filter(p => publicacoesDoPost(p).every(({ perfil }) => arquivadosPerfil.has(`${p.id}|${perfil}`)))
+    .map(p => p.id));
   // Os que estão quase a sair da janela vêm primeiro (ordem por publicado_em desc).
   const porArquivar = (antigos ?? []).filter(p => !arquivados.has(p.id)).slice(0, MAX_BACKFILL_POR_EXECUCAO);
 
