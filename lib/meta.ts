@@ -36,7 +36,8 @@ function envPerfil(perfil: PerfilMarca, chave: 'PAGE_ACCESS_TOKEN' | 'PAGE_ID' |
 
 /** Diz se um perfil tem as credenciais mínimas para publicar (sem lançar erro). */
 export function perfilConfigurado(perfil: PerfilMarca): boolean {
-  try { envPerfil(perfil, 'PAGE_ACCESS_TOKEN'); envPerfil(perfil, 'PAGE_ID'); envPerfil(perfil, 'IG_USER_ID'); return true; }
+  // O IG_USER_ID é opcional: sem ele, vai-se buscar à Página (ver igUserIdDe).
+  try { envPerfil(perfil, 'PAGE_ACCESS_TOKEN'); envPerfil(perfil, 'PAGE_ID'); return true; }
   catch { return false; }
 }
 
@@ -46,7 +47,25 @@ function pageToken(perfil: PerfilMarca = PERFIL_PRINCIPAL): string {
   return envPerfil(perfil, 'PAGE_ACCESS_TOKEN');
 }
 const pageIdDe = (perfil: PerfilMarca) => envPerfil(perfil, 'PAGE_ID');
-const igUserIdDe = (perfil: PerfilMarca) => envPerfil(perfil, 'IG_USER_ID');
+// ID da conta do Instagram para a API: da env var se existir; senão pergunta-se à Página
+// qual é o Instagram profissional ligado a ela (instagram_business_account) e guarda-se em memória.
+// O número mostrado no Business Manager nem sempre é este ID, por isso a busca automática é o mais seguro.
+const igUserIdCache = new Map<PerfilMarca, string>();
+async function igUserIdDe(perfil: PerfilMarca): Promise<string> {
+  const doEnv = process.env[`${PREFIXO_ENV[perfil]}IG_USER_ID`];
+  if (doEnv) return doEnv;
+  const emCache = igUserIdCache.get(perfil);
+  if (emCache) return emCache;
+  const json = await graphFetch(`/${pageIdDe(perfil)}`, { fields: 'instagram_business_account' }, 'GET', pageToken(perfil));
+  const id = json.instagram_business_account?.id as string | undefined;
+  if (!id) {
+    throw new MetaApiError(
+      `A Página ${nomePerfil(perfil)} não tem uma conta profissional do Instagram ligada, ou o utilizador do sistema não tem acesso a ela.`
+    );
+  }
+  igUserIdCache.set(perfil, id);
+  return id;
+}
 
 // Publicar e ler estatísticas na Página de Facebook exige um token DA PÁGINA;
 // com um token de utilizador/System User a Meta responde (#200) "publish_actions
@@ -104,7 +123,7 @@ export async function publicarFacebook(texto: string, imagemUrl: string, perfil:
 }
 
 export async function publicarInstagram(legenda: string, imagemUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
-  const igUserId = igUserIdDe(perfil);
+  const igUserId = await igUserIdDe(perfil);
   const token = pageToken(perfil);
 
   // Passo 1: criar o container de media
@@ -148,7 +167,7 @@ export async function publicarFacebookCarrossel(texto: string, imagensUrl: strin
 
 // Instagram: um container por imagem (is_carousel_item), depois o container CAROUSEL, depois publicar.
 export async function publicarInstagramCarrossel(legenda: string, imagensUrl: string[], perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
-  const igUserId = igUserIdDe(perfil);
+  const igUserId = await igUserIdDe(perfil);
   const token = pageToken(perfil);
 
   const filhos: string[] = [];
@@ -193,7 +212,7 @@ async function esperarContainerInstagram(containerId: string, token: string, lim
 //      pronto depressa, senão num ciclo seguinte do cron (de 30 em 30 min).
 
 export async function criarContainerReelInstagram(legenda: string, videoUrl: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ containerId: string }> {
-  const igUserId = igUserIdDe(perfil);
+  const igUserId = await igUserIdDe(perfil);
   const json = await graphFetch(`/${igUserId}/media`, {
     media_type: 'REELS',
     video_url: videoUrl,
@@ -225,7 +244,7 @@ export async function estadoContainerInstagram(containerId: string, limiteMs = 4
 }
 
 export async function publicarContainerInstagram(containerId: string, perfil: PerfilMarca = PERFIL_PRINCIPAL): Promise<{ mediaId: string }> {
-  const igUserId = igUserIdDe(perfil);
+  const igUserId = await igUserIdDe(perfil);
   const json = await graphFetch(`/${igUserId}/media_publish`, { creation_id: containerId }, 'POST', pageToken(perfil));
   return { mediaId: json.id };
 }
@@ -605,7 +624,7 @@ export interface PerfilConcorrente {
 }
 
 export async function perfilConcorrente(username: string, nPosts = 30): Promise<PerfilConcorrente> {
-  const igUserId = igUserIdDe(PERFIL_PRINCIPAL);
+  const igUserId = await igUserIdDe(PERFIL_PRINCIPAL);
   const u = username.replace(/^@/, '').trim().toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(u)) throw new MetaApiError(`"${username}" não é um nome de utilizador do Instagram válido.`);
 
