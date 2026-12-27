@@ -1,7 +1,7 @@
 'use client';
 
 // Pré-visualização do ponto cruz (porta-chaves, etiquetas, molduras) e das contas com letras (nomes e
-// candeeiro). Usa a MESMA geometria do ficheiro final (lib/bordadoContas.js, igual ao Docker
+// candeeiro) e do candeeiro modular. Usa a MESMA geometria do ficheiro final (lib/bordadoContas.js, igual ao Docker
 // app/bordadoContas.js); aqui só se montam as peças e se escolhem as cores.
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
@@ -53,7 +53,7 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
       id: o.id as string,
       p: o.montado.p as [number, number, number],
       r: o.montado.r as [number, number, number],
-      partes: o.partes.map((pt: any) => ({ id: pt.id as string, cor: pt.cor as string, geo: geometria(trisParte(pt)) })),
+      partes: o.partes.map((pt: any) => ({ id: pt.id as string, chave: pt.chave as string | null | undefined, cor: pt.cor as string, geo: geometria(trisParte(pt)) })),
       exemplo: o.exemplo?.regiao?.length ? geometria(fatiasParaTriangulos([o.exemplo])) : null,
     }));
     // caixa da montagem (para a câmara)
@@ -71,7 +71,7 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
   useEffect(() => { onInfo(dados.texto); }, [dados.texto, onInfo]);
 
   // câmara: ponto cruz visto de cima/frente; contas de pé
-  const emPe = gerador === 'contas-letras';
+  const emPe = gerador !== 'ponto-cruz';
   const { camera, controls } = useThree() as any;
   const raio = Math.max(20, dados.t.length() / 2), alvoY = emPe ? dados.t.z / 2 - raio * 0.12 : 0, alvoZ = emPe ? 0 : raio * 0.22;
   const passo = Math.round(raio / 12);
@@ -83,7 +83,8 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
     controls?.target?.set(0, alvoY, alvoZ); controls?.update?.();
   }, [passo, emPe, camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cor = (id: string, omissao: string) => { const v = agora[CHAVE_COR[id] ?? '']; return HEX.test(String(v ?? '')) ? String(v) : omissao; };
+  // `chave` (candeeiro modular): o parâmetro da cor; null = cor fixa (bolas com as cores clássicas)
+  const cor = (id: string, chave: string | null | undefined, omissao: string) => { const v = chave === null ? null : agora[chave ?? CHAVE_COR[id] ?? '']; return HEX.test(String(v ?? '')) ? String(v) : omissao; };
   const abajur = dados.pecas.find((o: any) => o.id === 'abajur');
   return (
     <group rotation={[-Math.PI / 2, 0, 0]}>
@@ -94,7 +95,7 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
               const brilha = pt.id === 'abajur' && luzAcesa;
               return (
                 <mesh key={pt.id} geometry={pt.geo}>
-                  <meshStandardMaterial color={cor(pt.id, pt.cor)} metalness={0.05} roughness={0.55} emissive={brilha ? '#ffb45a' : '#000000'} emissiveIntensity={brilha ? 0.55 : 0} />
+                  <meshStandardMaterial color={cor(pt.id, pt.chave, pt.cor)} metalness={0.05} roughness={0.55} emissive={brilha ? '#ffb45a' : '#000000'} emissiveIntensity={brilha ? 0.55 : 0} />
                 </mesh>
               );
             })}

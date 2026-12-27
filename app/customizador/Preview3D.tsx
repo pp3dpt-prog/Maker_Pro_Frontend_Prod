@@ -2097,8 +2097,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const isEmpilhavelModelo = !isPetTag && isCaixaEmpilhavel(params);
   // Ponto cruz e contas com letras: parâmetro escondido peca_pp3d (lib/bordadoContas.js)
   const modeloBordado = isPetTag ? null : (geradorBordado(params) as string | null);
-  const isBordadoModelo = !!modeloBordado, isContasModelo = modeloBordado === 'contas-letras';
-  const isCandeeiroContas = isContasModelo && String(params.usar ?? 'Candeeiro').startsWith('Candeeiro');
+  const isBordadoModelo = !!modeloBordado, isContasModelo = modeloBordado === 'contas-letras' || modeloBordado === 'candeeiro-modular';
+  const isCandeeiroContas = modeloBordado === 'candeeiro-modular' || isContasModelo && String(params.usar ?? 'Candeeiro').startsWith('Candeeiro');
   const outroModelo = isBordadoModelo || isEmpilhavelModelo || isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
   const isBaseCoposModelo = !outroModelo && isBaseCopos(params);
   const isSuporteModelo   = !outroModelo && !isBaseCoposModelo && isSuporteBases(params);
@@ -2238,7 +2238,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
       )}
       {isBordadoModelo && (
         <div style={{ position: 'absolute', left: 12, right: 12, bottom: 64, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: 'rgba(15,23,42,0.8)', borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
-          <span style={{ fontSize: 12, color: '#cbd5e1', flex: 1 }}>{isContasModelo ? '🔤' : '🧵'} {infoBordado}</span>
+          <span style={{ fontSize: 12, color: '#cbd5e1', flex: 1 }}>{modeloBordado === 'candeeiro-modular' ? '💡' : isContasModelo ? '🔤' : '🧵'} {infoBordado}</span>
           {(!isContasModelo || isCandeeiroContas) && (
             <button type="button" onClick={() => (isContasModelo ? setLuzAcesa((v) => !v) : setExemploBordado((v) => !v))}
               style={{ padding: '5px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.85)', color: '#e2e8f0', whiteSpace: 'nowrap' }}>
