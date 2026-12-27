@@ -25,13 +25,24 @@ function carregarGlifo(json: string) {
   return fontes.get(json)!;
 }
 
-const CHAVE_COR: Record<string, string> = { moldura: 'cor_moldura', grelha: 'cor_grelha', etiqueta: 'cor_moldura', relevo: 'cor_relevo', flores: 'cor_flores', folhas: 'cor_folhas', miolos: 'cor_miolos', contas: 'cor_contas', letras: 'cor_letras', base: 'cor_base', abajur: 'cor_abajur' };
+const CHAVE_COR: Record<string, string> = { moldura: 'cor_moldura', grelha: 'cor_grelha', etiqueta: 'cor_moldura', relevo: 'cor_relevo', flores: 'cor_flores', folhas: 'cor_folhas', miolos: 'cor_miolos', contas: 'cor_contas', letras: 'cor_letras', base: 'cor_base', abajur: 'cor_abajur', abajur_luz: 'cor_abajur' };
 const HEX = /^#[0-9a-f]{6}$/i;
 
 function geometria(tri: number[]) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
   g.computeVertexNormals();
+  return g;
+}
+
+/** Abajur com a luz acesa: por dentro claro, por fora mais escuro (senão o relevo e os recortes não se veem). */
+function sombrear(g: THREE.BufferGeometry, fora: number) {
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), d = (x * n.getX(i) + y * n.getY(i)) / (Math.hypot(x, y) || 1);
+    c.fill(fora + 2 * Math.min(1, Math.max(0, 0.35 - d)), i * 3, i * 3 + 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return g;
 }
 
@@ -53,7 +64,7 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
       id: o.id as string,
       p: o.montado.p as [number, number, number],
       r: o.montado.r as [number, number, number],
-      partes: o.partes.map((pt: any) => ({ id: pt.id as string, chave: pt.chave as string | null | undefined, cor: pt.cor as string, geo: geometria(trisParte(pt)) })),
+      partes: o.partes.map((pt: any) => ({ id: pt.id as string, chave: pt.chave as string | null | undefined, cor: pt.cor as string, geo: o.id === 'abajur' ? sombrear(geometria(trisParte(pt)), o.partes.length > 1 ? 0.16 : 0.42) : geometria(trisParte(pt)) })),
       exemplo: o.exemplo?.regiao?.length ? geometria(fatiasParaTriangulos([o.exemplo])) : null,
     }));
     // caixa da montagem (para a câmara)
@@ -75,13 +86,14 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
   const { camera, controls } = useThree() as any;
   const raio = Math.max(20, dados.t.length() / 2), alvoY = emPe ? dados.t.z / 2 - raio * 0.12 : 0, alvoZ = emPe ? 0 : raio * 0.22;
   const passo = Math.round(raio / 12);
+  const temNomeLuz = dados.pecas.some((o: any) => o.partes.some((pt: any) => pt.id === 'abajur_luz'));   // nome no abajur: vê-se de frente
   useEffect(() => {
     const d = raio * (emPe ? 3 : 3.1);
-    const v = emPe ? new THREE.Vector3(0.35, 0.22, 1) : new THREE.Vector3(0.12, 1, 0.55);
+    const v = emPe ? new THREE.Vector3(temNomeLuz ? 0.06 : 0.35, 0.22, 1) : new THREE.Vector3(0.12, 1, 0.55);
     camera.position.copy(v.normalize().multiplyScalar(d)); camera.position.y += alvoY; camera.position.z += alvoZ;
     camera.near = 0.5; camera.far = 4000; camera.updateProjectionMatrix();
     controls?.target?.set(0, alvoY, alvoZ); controls?.update?.();
-  }, [passo, emPe, camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [passo, emPe, temNomeLuz, camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `chave` (candeeiro modular): o parâmetro da cor; null = cor fixa (bolas com as cores clássicas)
   const cor = (id: string, chave: string | null | undefined, omissao: string) => { const v = chave === null ? null : agora[chave ?? CHAVE_COR[id] ?? '']; return HEX.test(String(v ?? '')) ? String(v) : omissao; };
@@ -92,10 +104,10 @@ export default function BordadoContasPreview({ params: agora, exemplo, luzAcesa,
         {dados.pecas.map((o: any) => (
           <group key={o.id} position={o.p} rotation={o.r}>
             {o.partes.map((pt: any) => {
-              const brilha = pt.id === 'abajur' && luzAcesa;
+              const nomeLuz = pt.id === 'abajur_luz', brilha = (pt.id === 'abajur' || nomeLuz) && luzAcesa;
               return (
                 <mesh key={pt.id} geometry={pt.geo}>
-                  <meshStandardMaterial color={cor(pt.id, pt.chave, pt.cor)} metalness={0.05} roughness={0.55} emissive={brilha ? '#ffb45a' : '#000000'} emissiveIntensity={brilha ? 0.55 : 0} />
+                  <meshStandardMaterial key={brilha ? 'acesa' : 'apagada'} vertexColors={brilha} color={cor(pt.id, pt.chave, pt.cor)} metalness={0.05} roughness={0.55} emissive={brilha ? (nomeLuz ? '#ffd48a' : '#ff9a3c') : '#000000'} emissiveIntensity={brilha ? (nomeLuz ? 1.1 : temNomeLuz ? 0.12 : 0.22) : 0} />
                 </mesh>
               );
             })}
