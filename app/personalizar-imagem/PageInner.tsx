@@ -13,6 +13,7 @@ import CaixaLuzLogoEditor from './CaixaLuzLogoEditor';
 import TermoformagemEditor from './TermoformagemEditor';
 import CaixaLuzNeonEditor from './CaixaLuzNeonEditor';
 import QuadroFotoEditor from './QuadroFotoEditor';
+import StencilFotoEditor from './StencilFotoEditor';
 import styles from '@/app/customizador/ConfiguratorLayout.module.css';
 
 type GenerationSchema = {
@@ -569,6 +570,25 @@ export default function PageInner() {
       <>
         {cabecalhoEditor}
         <QuadroFotoEditor
+          designId={designId}
+          nome={design.nome}
+          userId={userId}
+          canDownload={!!userId && canDownloadStl && !semDownloads}
+          bloqueioMsg={!userId ? null : stlBloqueadoDownload ? (design.acesso_maker ? `Plano ${design.acesso_maker} para descarregar` : 'Download não disponível neste plano') : semDownloads ? 'Limite mensal de downloads atingido — upgrade do plano' : null}
+          downloadsInfo={userId && isMaker ? { usados: userProfile?.downloads_mes ?? 0, limite: userProfile?.downloads_limite ?? 3 } : null}
+          onUpload={file => handleFileUpload('image_path', file)}
+          onDownloadSuccess={handleDownloadSuccess}
+        />
+      </>
+    );
+  }
+
+  // Stencil para pintar, feito a partir da foto do cliente: editor próprio
+  if ((design.generation_schema as any)?.engine === 'stencil-foto') {
+    return (
+      <>
+        {cabecalhoEditor}
+        <StencilFotoEditor
           designId={designId}
           nome={design.nome}
           userId={userId}
