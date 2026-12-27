@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { s } from '@/app/admin/loja/_ui';
-import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, labelComoConheceu, type Marca, type Situacao } from '@/lib/inqueritos-config';
+import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, PROCURAVA, RESOLVEU, labelComoConheceu, labelDe, type Marca, type Situacao } from '@/lib/inqueritos-config';
 
 interface Inq {
   id: string; token: string; marca: Marca; situacao: Situacao; pedido_id: string | null;
@@ -13,7 +13,8 @@ interface Inq {
   motivos: string[]; comentario: string | null; o_que_faria_avancar: string | null; avaliacao: number | null;
   aceita_contacto: boolean; created_at: string; como_conheceu: string | null; como_conheceu_outro: string | null;
   preco_justo: number | null; encontrou_mais_barato: boolean | null; preco_concorrencia: number | null; onde_concorrencia: string | null;
-  pedido: { preco_estimado: number | null } | null; link: string; whatsapp: string;
+  pedido: { preco_estimado: number | null } | null;
+  procurava: string | null; resolveu: string | null; link: string; whatsapp: string;
 }
 
 const labelMotivo = (marca: Marca, id: string) => MOTIVOS[marca].find(m => m.id === id)?.label ?? id;
@@ -64,6 +65,27 @@ export default function AdminInqueritosPage() {
     return [...c.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
   }, [respondidos]);
   const maxO = origens[0]?.n ?? 1;
+  const contar = (campo: 'procurava' | 'resolveu', lista: { id: string; label: string }[]) => {
+    const c = new Map<string, number>();
+    for (const i of respondidos) if (i[campo]) { const l = labelDe(lista, i[campo])!; c.set(l, (c.get(l) ?? 0) + 1); }
+    return [...c.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
+  };
+  const procuravam = useMemo(() => contar('procurava', PROCURAVA), [respondidos]);
+  const resolveram = useMemo(() => contar('resolveu', RESOLVEU), [respondidos]);
+  const barras = (titulo: string, dados: { label: string; n: number }[], cor: string) => {
+    const max = dados[0]?.n ?? 1;
+    return (
+      <div style={{ ...s.card, marginBottom: 20 }}>
+        <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>{titulo}</h3>
+        {dados.length === 0 ? <p style={{ color: '#8a96aa', margin: 0, fontSize: 14 }}>Ainda sem respostas.</p> : dados.map(c => (
+          <div key={c.label} style={{ marginBottom: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}><span>{c.label}</span><strong>{c.n}</strong></div>
+            <div style={{ height: 8, background: '#1e293b', borderRadius: 4 }}><div style={{ width: `${(c.n / max) * 100}%`, height: '100%', background: cor, borderRadius: 4 }} /></div>
+          </div>
+        ))}
+      </div>
+    );
+  };
   const precos = useMemo(() => {
     const comJusto = respondidos.filter(i => i.preco_justo != null);
     const comAmbos = comJusto.filter(i => i.pedido?.preco_estimado);
@@ -144,6 +166,7 @@ export default function AdminInqueritosPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 20, alignItems: 'start' }}>
           <div>
+            {filtro === 'pp3d' ? (<>
             <div style={{ ...s.card, marginBottom: 20 }}>
               <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>💶 Preço</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
@@ -167,8 +190,13 @@ export default function AdminInqueritosPage() {
               <p style={{ margin: '12px 0 0', fontSize: 12, color: '#64748b' }}>Valores negativos = os clientes esperavam pagar menos do que o orçamento.</p>
             </div>
 
+            </>) : (<>
+              {barras('🔎 O que procuravam', procuravam, '#06b6d4')}
+              {barras('✅ Conseguiram resolver?', resolveram, '#a78bfa')}
+            </>)}
+
             <div style={{ ...s.card, marginBottom: 20 }}>
-              <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>Motivos mais escolhidos</h3>
+              <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>{filtro === 'pptronica' ? 'Porque não continuaram' : 'Motivos mais escolhidos'}</h3>
               {contagem.length === 0 ? <p style={{ color: '#8a96aa', margin: 0, fontSize: 14 }}>Ainda sem respostas.</p> : contagem.map(c => (
                 <div key={c.label} style={{ marginBottom: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
@@ -218,6 +246,8 @@ export default function AdminInqueritosPage() {
                     {i.assunto && <p style={{ margin: '0 0 8px', fontSize: 13, color: '#8a96aa' }}>Sobre: {i.assunto}{i.pedido_id && <> · <Link href={`/admin/pedidos/${i.pedido_id}`} style={{ color: '#93c5fd' }}>ver pedido</Link></>}</p>}
                     {i.respondido_em && (
                       <div style={{ fontSize: 14, color: '#cbd5e1', lineHeight: 1.6 }}>
+                        {i.procurava && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Procurava:</span> {labelDe(PROCURAVA, i.procurava)}</p>}
+                        {i.resolveu && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Conseguiu resolver:</span> {labelDe(RESOLVEU, i.resolveu)}</p>}
                         {i.motivos.length > 0 && <p style={{ margin: '0 0 6px' }}>🔹 {i.motivos.map(m => labelMotivo(i.marca, m)).join(' · ')}</p>}
                         {i.avaliacao && <p style={{ margin: '0 0 6px', color: '#f59e0b' }}>{'★'.repeat(i.avaliacao)}{'☆'.repeat(5 - i.avaliacao)}</p>}
                         {(i.preco_justo != null || i.encontrou_mais_barato != null) && (
@@ -231,7 +261,7 @@ export default function AdminInqueritosPage() {
                         {i.o_que_faria_avancar && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>O que o faria avançar:</span> {i.o_que_faria_avancar}</p>}
                         {i.como_conheceu && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Como nos conheceu:</span> {labelComoConheceu(i.como_conheceu, i.como_conheceu_outro)}</p>}
                         {i.comentario && <p style={{ margin: '0 0 6px' }}><span style={{ color: '#8a96aa' }}>Comentário:</span> {i.comentario}</p>}
-                        {i.aceita_contacto && <p style={{ margin: 0, color: '#86efac' }}>✅ Aceita ser contactado com nova proposta {[i.email, i.telefone].filter(Boolean).join(' · ')}</p>}
+                        {i.aceita_contacto && <p style={{ margin: 0, color: '#86efac' }}>✅ {i.marca === 'pptronica' ? 'Quer que voltemos a falar' : 'Aceita ser contactado com nova proposta'} {[i.email, i.telefone].filter(Boolean).join(' · ')}</p>}
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>

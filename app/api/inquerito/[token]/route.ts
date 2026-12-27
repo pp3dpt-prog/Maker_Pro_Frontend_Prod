@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { MOTIVOS, NOME_MARCA, SITUACAO_LABEL, type Situacao } from '@/lib/inqueritos';
-import { COMO_CONHECEU, labelComoConheceu } from '@/lib/inqueritos-config';
+import { COMO_CONHECEU, PROCURAVA, RESOLVEU, labelComoConheceu, labelDe } from '@/lib/inqueritos-config';
 import { emailAdmin, REMETENTE_GERAL, type Marca } from '@/lib/remetentes';
 
 const db = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -23,6 +23,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
     respondido: !!data.respondido_em,
     motivos: MOTIVOS[data.marca as Marca],
     como_conheceu: COMO_CONHECEU,
+    procurava: data.marca === 'pptronica' ? PROCURAVA : [],
+    resolveu: data.marca === 'pptronica' ? RESOLVEU : [],
     preco_orcamento: (data.pedido as { preco_estimado?: number | null } | null)?.preco_estimado ?? null,
   });
 }
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (!UUID.test(token)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const body = await req.json().catch(() => null) as {
     motivos?: string[]; comentario?: string; o_que_faria_avancar?: string; avaliacao?: number; aceita_contacto?: boolean; como_conheceu?: string; como_conheceu_outro?: string;
-    preco_justo?: number | string; encontrou_mais_barato?: boolean | null; preco_concorrencia?: number | string; onde_concorrencia?: string;
+    preco_justo?: number | string; encontrou_mais_barato?: boolean | null; preco_concorrencia?: number | string; onde_concorrencia?: string; procurava?: string; resolveu?: string;
   } | null;
   if (!body) return NextResponse.json({ error: 'Pedido inválido.' }, { status: 400 });
 
@@ -57,13 +59,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const maisBarato = typeof body.encontrou_mais_barato === 'boolean' ? body.encontrou_mais_barato : null;
   const precoConc = maisBarato ? euros(body.preco_concorrencia) : null;
   const ondeConc = maisBarato ? body.onde_concorrencia?.trim().slice(0, 200) || null : null;
-  if (!motivos.length && !comentario && !avancar && !avaliacao && !comoConheceu && precoJusto == null && maisBarato == null) {
+  const procurava = PROCURAVA.some(x => x.id === body.procurava) ? body.procurava! : null;
+  const resolveu = RESOLVEU.some(x => x.id === body.resolveu) ? body.resolveu! : null;
+  if (!motivos.length && !comentario && !avancar && !avaliacao && !comoConheceu && precoJusto == null && maisBarato == null && !procurava && !resolveu) {
     return NextResponse.json({ error: 'Responda pelo menos a uma pergunta.' }, { status: 400 });
   }
 
   const { error } = await admin.from('prod_inqueritos').update({
     motivos, comentario, o_que_faria_avancar: avancar, avaliacao,
     como_conheceu: comoConheceu, como_conheceu_outro: comoOutro,
+    procurava, resolveu,
     preco_justo: precoJusto, encontrou_mais_barato: maisBarato, preco_concorrencia: precoConc, onde_concorrencia: ondeConc,
     aceita_contacto: !!body.aceita_contacto, respondido_em: new Date().toISOString(),
   }).eq('id', inq.id).is('respondido_em', null);
@@ -82,7 +87,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
         html: `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;line-height:1.6">
           <h2 style="margin:0 0 8px">Inquérito respondido</h2>
           <p style="margin:0 0 12px;color:#64748b">${esc(inq.nome ?? 'Cliente')} · ${SITUACAO_LABEL[inq.situacao as Situacao]}${inq.assunto ? ' · ' + esc(inq.assunto) : ''}</p>
-          ${labels.length ? `<p style="margin:0 0 8px"><strong>Motivos:</strong> ${labels.map(esc).join(', ')}</p>` : ''}
+          ${procurava ? `<p style="margin:0 0 8px"><strong>Procurava:</strong> ${esc(labelDe(PROCURAVA, procurava) ?? '')}</p>` : ''}
+          ${resolveu ? `<p style="margin:0 0 8px"><strong>Conseguiu resolver:</strong> ${esc(labelDe(RESOLVEU, resolveu) ?? '')}</p>` : ''}
+          ${labels.length ? `<p style="margin:0 0 8px"><strong>${inq.marca === 'pptronica' ? 'Porque não continuou' : 'Motivos'}:</strong> ${labels.map(esc).join(', ')}</p>` : ''}
           ${avaliacao ? `<p style="margin:0 0 8px"><strong>Atendimento:</strong> ${'★'.repeat(avaliacao)}${'☆'.repeat(5 - avaliacao)}</p>` : ''}
           ${avancar ? `<p style="margin:0 0 8px"><strong>O que o faria avançar:</strong> ${esc(avancar)}</p>` : ''}
           ${precoJusto != null ? `<p style="margin:0 0 8px"><strong>Preço que acharia justo:</strong> ${precoJusto.toFixed(2)} €</p>` : ''}

@@ -13,6 +13,8 @@ interface Dados {
   motivos: { id: string; label: string }[];
   como_conheceu: { id: string; label: string }[];
   preco_orcamento: number | null;
+  procurava: { id: string; label: string }[];
+  resolveu: { id: string; label: string }[];
 }
 
 type Estado = 'a_carregar' | 'formulario' | 'a_enviar' | 'obrigado' | 'ja_respondido' | 'nao_encontrado';
@@ -37,6 +39,8 @@ export default function InqueritoPage() {
   const [maisBarato, setMaisBarato] = useState<boolean | null>(null);
   const [precoConc, setPrecoConc] = useState('');
   const [ondeConc, setOndeConc] = useState('');
+  const [procurava, setProcurava] = useState('');
+  const [resolveu, setResolveu] = useState('');
   const [erro, setErro] = useState('');
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export default function InqueritoPage() {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro('');
-    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao && !comoConheceu && !precoJusto.trim() && maisBarato === null) {
+    if (!motivos.length && !avancar.trim() && !comentario.trim() && !avaliacao && !comoConheceu && !precoJusto.trim() && maisBarato === null && !procurava && !resolveu) {
       setErro('Responda pelo menos a uma pergunta. 🙂');
       return;
     }
@@ -61,7 +65,7 @@ export default function InqueritoPage() {
     const r = await fetch(`/api/inquerito/${token}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ motivos, o_que_faria_avancar: avancar, comentario, avaliacao: avaliacao || undefined, aceita_contacto: contacto, como_conheceu: comoConheceu || undefined, como_conheceu_outro: comoOutro,
-        preco_justo: precoJusto.trim() || undefined, encontrou_mais_barato: maisBarato, preco_concorrencia: precoConc.trim() || undefined, onde_concorrencia: ondeConc }),
+        preco_justo: precoJusto.trim() || undefined, encontrou_mais_barato: maisBarato, preco_concorrencia: precoConc.trim() || undefined, onde_concorrencia: ondeConc, procurava: procurava || undefined, resolveu: resolveu || undefined }),
     }).catch(() => null);
     if (r?.ok) return setEstado('obrigado');
     const j = await r?.json().catch(() => null);
@@ -103,7 +107,10 @@ export default function InqueritoPage() {
     </div></div>
   );
 
-  const intro = d?.situacao === 'recusou'
+  const isPT = d?.marca === 'pptronica';
+  const intro = isPT
+    ? 'Há pouco tempo falou connosco e não voltámos a ter notícias. Sem pressão nenhuma — só queremos perceber como correu e o que podíamos ter feito melhor.'
+    : d?.situacao === 'recusou'
     ? 'Vimos que decidiu não avançar com o orçamento — não faz mal nenhum! Só queremos perceber porquê, para fazermos melhor.'
     : d?.situacao === 'sem_resposta'
       ? 'Enviámos-lhe um orçamento e não voltámos a ter notícias. Sem pressão — só queremos perceber o que podíamos ter feito melhor.'
@@ -121,6 +128,47 @@ export default function InqueritoPage() {
         </p>
         <p style={{ color: '#94a3b8', fontSize: 13, margin: '8px 0 0' }}>Cerca de 1 minuto · todas as perguntas são opcionais</p>
 
+{isPT ? (<>
+        <p style={pergunta}>1. O que procurava quando falou connosco?</p>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {d?.procurava.map(o => {
+            const on = procurava === o.id;
+            return (
+              <label key={o.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${on ? t.cor : '#e2e8f0'}`, background: on ? t.claro : '#fff', fontSize: 15 }}>
+                <input type="radio" name="procurava" checked={on} onChange={() => setProcurava(o.id)} style={{ accentColor: t.cor, width: 18, height: 18 }} />
+                {o.label}
+              </label>
+            );
+          })}
+        </div>
+
+        <p style={pergunta}>2. Conseguiu resolver?</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {d?.resolveu.map(o => {
+            const on = resolveu === o.id;
+            return (
+              <button key={o.id} type="button" onClick={() => setResolveu(on ? '' : o.id)}
+                style={{ padding: '8px 14px', borderRadius: 999, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${on ? t.cor : '#cbd5e1'}`, background: on ? t.claro : '#fff', color: on ? t.cor : '#334155', fontWeight: on ? 700 : 500 }}>
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p style={pergunta}>3. O que o(a) fez não continuar connosco? <span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 13 }}>(pode escolher vários)</span></p>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {d?.motivos.map(m => {
+            const on = motivos.includes(m.id);
+            return (
+              <label key={m.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${on ? t.cor : '#e2e8f0'}`, background: on ? t.claro : '#fff', fontSize: 15 }}>
+                <input type="checkbox" checked={on} onChange={() => setMotivos(v => on ? v.filter(x => x !== m.id) : [...v, m.id])} style={{ accentColor: t.cor, width: 18, height: 18 }} />
+                {m.label}
+              </label>
+            );
+          })}
+        </div>
+
+        </>) : (<>
         <p style={pergunta}>1. O que pesou mais na sua decisão? <span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 13 }}>(pode escolher vários)</span></p>
         <div style={{ display: 'grid', gap: 8 }}>
           {d?.motivos.map(m => {
@@ -169,7 +217,9 @@ export default function InqueritoPage() {
         <textarea rows={3} style={caixa} value={avancar} onChange={e => setAvancar(e.target.value)} maxLength={1000}
           placeholder={d?.marca === 'pptronica' ? 'Ex.: um preço até X €, reparação mais rápida, recolha em casa, garantia…' : 'Ex.: um preço até X €, um prazo mais curto, mais explicação sobre o orçamento…'} />
 
-        <p style={pergunta}>5. Como avalia o nosso atendimento?</p>
+        </>)}
+
+        <p style={pergunta}>{isPT ? '4. A nossa resposta foi útil?' : '5. Como avalia o nosso atendimento?'}</p>
         <div style={{ display: 'flex', gap: 6 }}>
           {[1, 2, 3, 4, 5].map(n => (
             <button key={n} type="button" onClick={() => setAvaliacao(n === avaliacao ? 0 : n)} aria-label={`${n} estrelas`}
@@ -177,7 +227,7 @@ export default function InqueritoPage() {
           ))}
         </div>
 
-        <p style={pergunta}>6. Como nos conheceu?</p>
+        <p style={pergunta}>{isPT ? '5.' : '6.'} Como nos conheceu?</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {d?.como_conheceu.map(c => {
             const on = comoConheceu === c.id;
@@ -193,12 +243,12 @@ export default function InqueritoPage() {
           <input style={{ ...caixa, marginTop: 10 }} value={comoOutro} onChange={e => setComoOutro(e.target.value)} maxLength={200} placeholder="Onde nos encontrou?" />
         )}
 
-        <p style={pergunta}>Mais alguma coisa que nos queira dizer?</p>
+        <p style={pergunta}>{isPT ? '6. O que podíamos ter feito melhor?' : 'Mais alguma coisa que nos queira dizer?'}</p>
         <textarea rows={3} style={caixa} value={comentario} onChange={e => setComentario(e.target.value)} maxLength={1500} placeholder="Opcional" />
 
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 18, fontSize: 14, color: '#334155', cursor: 'pointer' }}>
           <input type="checkbox" checked={contacto} onChange={e => setContacto(e.target.checked)} style={{ accentColor: t.cor, width: 18, height: 18, marginTop: 1 }} />
-          Aceito que me contactem com uma nova proposta, tendo em conta o que respondi.
+          {isPT ? 'Gostava que voltassem a falar comigo sobre isto.' : 'Aceito que me contactem com uma nova proposta, tendo em conta o que respondi.'}
         </label>
 
         {erro && <p style={{ color: '#dc2626', margin: '14px 0 0', fontSize: 14 }}>{erro}</p>}
