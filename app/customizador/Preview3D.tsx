@@ -30,6 +30,7 @@ import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, 
 import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
 import { construirRodas, isRodaDentada, COR_RODA, configRodas, medidasRodas, type MedidasRodas } from '@/lib/rodaDentada';
+import { construirEmpilhavel, medidasEmpilhavel, isCaixaEmpilhavel, CORES_EMPILHAVEL } from '@/lib/caixaEmpilhavel';
 const construirMedidas = (p: Record<string, any>) => medidasRodas(configRodas(p));
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
 import { EstimadorCena, CartaoEstimativa, type DadosEstimativa } from './EstimativaCusto';
@@ -1940,6 +1941,55 @@ function AmbientadorPreview({ params, abrir, cheiro }: { params: Record<string, 
   return <primitive object={grupo} />;
 }
 
+// ── Caixa empilhável com etiqueta (caixa = "empilhavel") — ver lib/caixaEmpilhavel.ts ──
+// "Empilhar" mostra 1 a 3 caixas iguais encaixadas (as cópias não contam para a estimativa de custo).
+function CaixaEmpilhavelPreview({ params, pilha }: { params: Record<string, any>; pilha: number }) {
+  const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Open Sans')] ?? ETIQUETA_FONT_MAP['Open Sans'];
+  const [font, setFont] = useState<Font | null>(null);
+  useEffect(() => {
+    let cancelado = false;
+    carregarFont(fontPath).then((f) => { if (!cancelado) setFont(f); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [fontPath]);
+  const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!font, fontPath, pilha]);
+  const { grupo, raio, meio } = useMemo(() => {
+    const pecas = construirEmpilhavel(params, font), m = medidasEmpilhavel(params);
+    const soEtiqueta = !pecas.corpo.length, n = soEtiqueta ? 1 : pilha;
+    const dentro = new THREE.Group(), g = new THREE.Group();
+    for (const parte of ['base', 'corpo', 'etiqueta', 'texto'] as const) {
+      const malha = malhaDeTriangulos(pecas[parte], CORES_EMPILHAVEL[parte]);
+      if (!malha) continue;
+      for (let k = 0; k < n; k++) {
+        const o = k === 0 ? malha : new THREE.Mesh(malha.geometry, malha.material);
+        o.userData = { parte, semEstimativa: k > 0 };
+        o.position.z = k * m.passo;
+        dentro.add(o);
+      }
+    }
+    const cx = new THREE.Box3().setFromObject(dentro), c = cx.getCenter(new THREE.Vector3()), t = cx.getSize(new THREE.Vector3());
+    dentro.position.set(-c.x, -c.y, -cx.min.z);   // pousada na grelha
+    g.add(dentro);
+    g.rotation.x = -Math.PI / 2;
+    return { grupo: g, raio: Math.max(30, t.length() / 2), meio: t.z / 2 };
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  useEffect(() => {
+    grupo.traverse((o) => {
+      const parte = o.userData?.parte as keyof typeof CORES_EMPILHAVEL | undefined;
+      if (parte) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(corDe(params[`cor_${parte}`], CORES_EMPILHAVEL[parte]));
+    });
+  }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // câmara: afasta/aproxima quando o tamanho muda muito
+  const { camera, controls } = useThree() as any;
+  const passoCam = Math.round(raio / 15), alvo = Math.round(meio);
+  useEffect(() => {
+    const v = camera.position.clone(); v.y -= controls?.target?.y ?? 0; if (v.lengthSq() < 1e-6) v.set(-0.6, 0.7, 1);
+    camera.position.copy(v.normalize().multiplyScalar(raio * 2.9)); camera.position.y += alvo; camera.updateProjectionMatrix();
+    controls?.target?.set(0, alvo, 0); controls?.update?.();
+  }, [passoCam, alvo, camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
 // ── Rodas dentadas (roda = "dentada") — ver lib/rodaDentada.ts (a mesma malha do STL) ──
 // Com par, a roda 2 aparece já engrenada à distância entre eixos; "Rodar" põe as duas a girar
 // (a roda 2 à razão z1/z2, no sentido contrário). A câmara afasta-se conforme o tamanho.
@@ -1998,6 +2048,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const [abrir, setAbrir] = useState(0);     // porta-chaves suporte: 0 = fechado, 1 = aberto (aba no batente)
   const [cheiro, setCheiro] = useState(1);   // ambientador com tampa regulável: 1 = máximo, 0 = fechado
   const [rodar, setRodar] = useState(true);  // rodas dentadas: animar o par
+  const [pilha, setPilha] = useState(1);     // caixa empilhável: quantas caixas mostrar
   const isNameKey   = !isPetTag && typeof params.Text === 'string' && typeof params.Font_name === 'string';
   // Tem de vir ANTES de isLetraNome: o schema da caixa de luz partilha quase
   // todos os nomes de parâmetros com "Letras Decorativas" (letra, nome,
@@ -2039,7 +2090,9 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   // Rodas dentadas: parâmetro escondido roda = "dentada" (lib/rodaDentada.ts)
   const isRodaModelo = !isPetTag && isRodaDentada(params);
   const medidasRoda = useMemo(() => (isRodaModelo ? construirMedidas(params) : null), [isRodaModelo, JSON.stringify(params)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const outroModelo = isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
+  // Caixa empilhável: parâmetro escondido caixa = "empilhavel" (lib/caixaEmpilhavel.ts)
+  const isEmpilhavelModelo = !isPetTag && isCaixaEmpilhavel(params);
+  const outroModelo = isEmpilhavelModelo || isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
   const isBaseCoposModelo = !outroModelo && isBaseCopos(params);
   const isSuporteModelo   = !outroModelo && !isBaseCoposModelo && isSuporteBases(params);
   const isNomeFlexModelo  = !outroModelo && !isBaseCoposModelo && !isSuporteModelo && isNomeFlexivel(params);
@@ -2061,7 +2114,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <Canvas
         camera={{
-          position: isRodaModelo ? [60, 70, 90] : isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
+          position: isEmpilhavelModelo ? [-130, 170, 220] : isRodaModelo ? [60, 70, 90] : isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
           fov: 45,
           near: 0.1,
           far: 2500,
@@ -2090,7 +2143,9 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             cellColor="#0b0f14"
           />
 
-          {isRodaModelo ? (
+          {isEmpilhavelModelo ? (
+            <CaixaEmpilhavelPreview params={params} pilha={pilha} />
+          ) : isRodaModelo ? (
             <RodaDentadaPreview params={params} rodar={rodar} />
           ) : isAmbientadorModelo ? (
             <AmbientadorPreview params={params} abrir={abrir} cheiro={cheiro} />
@@ -2152,8 +2207,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             makeDefault
             enablePan={false}
             target={isIluminaria ? [0, 80, 0] : isTelemovelModelo ? [0, 60, 0] : (isDecoModelo || isNatalDecoModelo) ? [0, 50, 0] : isArvoreModelo ? [0, 70, 0] : undefined}
-            minDistance={isRodaModelo ? 8 : isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
-            maxDistance={isRodaModelo ? 2000 : isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
+            minDistance={isEmpilhavelModelo ? 40 : isRodaModelo ? 8 : isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
+            maxDistance={isEmpilhavelModelo ? 1500 : isRodaModelo ? 2000 : isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
             maxPolarAngle={isEsquadro ? Math.PI : Math.PI / 2.1}
           />
         </Suspense>
@@ -2170,6 +2225,17 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>📱 Abrir</span>
           <input type="range" min={0} max={100} value={Math.round(abrir * 100)} onChange={(e) => setAbrir(Number(e.target.value) / 100)} style={{ flex: 1 }} aria-label="Abrir o suporte" />
           <span style={{ fontSize: 12, color: '#94a3b8', width: 70, textAlign: 'right' }}>{abrir <= 0.001 ? 'fechado' : abrir >= 0.999 ? 'aberto' : `${Math.round(abrir * 100)}%`}</span>
+        </div>
+      )}
+      {isEmpilhavelModelo && params.gerar !== 'Só a etiqueta' && (
+        <div style={{ position: 'absolute', left: 12, right: 12, bottom: 64, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(15,23,42,0.8)', borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
+          <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 700, flex: 1 }}>📦 Empilhar · {(medidasEmpilhavel(params).H + (pilha - 1) * medidasEmpilhavel(params).passo).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} mm de altura</span>
+          {[1, 2, 3].map((n) => (
+            <button key={n} type="button" onClick={() => setPilha(n)} aria-pressed={pilha === n} aria-label={`Mostrar ${n} ${n === 1 ? 'caixa' : 'caixas'}`}
+              style={{ padding: '5px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', color: '#e2e8f0', border: `1px solid ${pilha === n ? '#60a5fa' : 'rgba(148,163,184,0.35)'}`, background: pilha === n ? 'rgba(59,130,246,0.35)' : 'rgba(15,23,42,0.85)' }}>
+              {n}
+            </button>
+          ))}
         </div>
       )}
       {isRodaModelo && medidasRoda && (

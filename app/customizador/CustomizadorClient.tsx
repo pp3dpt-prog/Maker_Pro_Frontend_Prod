@@ -7,6 +7,7 @@ import LoadingViewer from './LoadingViewer';
 import { isEtiquetaMochila } from '@/lib/etiquetaMochila';
 import { isAmbientadorCarro } from '@/lib/ambientadorCarro';
 import { isRodaDentada } from '@/lib/rodaDentada';
+import { isCaixaEmpilhavel } from '@/lib/caixaEmpilhavel';
 import { isCaixaPcb } from '@/lib/caixaPcb';
 import { isBaseCopos } from '@/lib/baseCopos';
 import { isSuporteBases } from '@/lib/suporteBases';
@@ -96,7 +97,9 @@ export default function CustomizadorClient({
   const isPortaChavesExtra = !hasPetTagPreview && !!modeloPortaChavesExtra(params);
   // Rodas dentadas: parâmetro escondido roda = "dentada" (ver lib/rodaDentada.ts)
   const isRodaModelo = !hasPetTagPreview && isRodaDentada(params);
-  const temPreviewVivo = isRodaModelo || isPortaChavesExtra || isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
+  // Caixa empilhável: parâmetro escondido caixa = "empilhavel" (ver lib/caixaEmpilhavel.ts)
+  const isEmpilhavelModelo = !hasPetTagPreview && isCaixaEmpilhavel(params);
+  const temPreviewVivo = isEmpilhavelModelo || isRodaModelo || isPortaChavesExtra || isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
 
   // Caixa de luz: além da peça do "modo" selecionado (para gerar o STL), o
   // preview permite ver várias peças montadas em conjunto (ex.: corpo + nome,
