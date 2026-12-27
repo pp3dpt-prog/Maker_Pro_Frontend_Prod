@@ -12,6 +12,7 @@ import PortachavesVetorEditor from './PortachavesVetorEditor';
 import CaixaLuzLogoEditor from './CaixaLuzLogoEditor';
 import TermoformagemEditor from './TermoformagemEditor';
 import CaixaLuzNeonEditor from './CaixaLuzNeonEditor';
+import QuadroFotoEditor from './QuadroFotoEditor';
 import styles from '@/app/customizador/ConfiguratorLayout.module.css';
 
 type GenerationSchema = {
@@ -549,6 +550,25 @@ export default function PageInner() {
       <>
         {cabecalhoEditor}
         <CaixaLuzLogoEditor
+          designId={designId}
+          nome={design.nome}
+          userId={userId}
+          canDownload={!!userId && canDownloadStl && !semDownloads}
+          bloqueioMsg={!userId ? null : stlBloqueadoDownload ? (design.acesso_maker ? `Plano ${design.acesso_maker} para descarregar` : 'Download não disponível neste plano') : semDownloads ? 'Limite mensal de downloads atingido — upgrade do plano' : null}
+          downloadsInfo={userId && isMaker ? { usados: userProfile?.downloads_mes ?? 0, limite: userProfile?.downloads_limite ?? 3 } : null}
+          onUpload={file => handleFileUpload('image_path', file)}
+          onDownloadSuccess={handleDownloadSuccess}
+        />
+      </>
+    );
+  }
+
+  // Quadro com a foto do cliente (retrato recortado sobre um padrão ou sobre tule): editor próprio
+  if ((design.generation_schema as any)?.engine === 'quadro-foto') {
+    return (
+      <>
+        {cabecalhoEditor}
+        <QuadroFotoEditor
           designId={designId}
           nome={design.nome}
           userId={userId}
