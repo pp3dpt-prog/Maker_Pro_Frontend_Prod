@@ -8,6 +8,7 @@ import { isEtiquetaMochila } from '@/lib/etiquetaMochila';
 import { isAmbientadorCarro } from '@/lib/ambientadorCarro';
 import { isRodaDentada } from '@/lib/rodaDentada';
 import { isCaixaEmpilhavel } from '@/lib/caixaEmpilhavel';
+import { isSuporteComando } from '@/lib/suporteComando';
 import { geradorBordado } from './BordadoContasPreview';
 import { isCaixaPcb } from '@/lib/caixaPcb';
 import { isBaseCopos } from '@/lib/baseCopos';
@@ -102,7 +103,9 @@ export default function CustomizadorClient({
   const isEmpilhavelModelo = !hasPetTagPreview && isCaixaEmpilhavel(params);
   // Ponto cruz e contas com letras: parâmetro escondido peca_pp3d (ver lib/bordadoContas.js)
   const isBordadoModelo = !hasPetTagPreview && !!geradorBordado(params);
-  const temPreviewVivo = isBordadoModelo || isEmpilhavelModelo || isRodaModelo || isPortaChavesExtra || isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
+  // Suporte para comando: parâmetro escondido apoio = "comando" (ver lib/suporteComando.ts)
+  const isComandoModelo = !hasPetTagPreview && isSuporteComando(params);
+  const temPreviewVivo = isComandoModelo || isBordadoModelo || isEmpilhavelModelo || isRodaModelo || isPortaChavesExtra || isAmbientadorModelo || outroModelo || isBaseCoposModelo || isSuporteModelo || isNomeFlexModelo || isDecoModelo || isArvoreModelo || isEnfeiteModelo || isDobravelModelo || isNatalDecoModelo;
 
   // Caixa de luz: além da peça do "modo" selecionado (para gerar o STL), o
   // preview permite ver várias peças montadas em conjunto (ex.: corpo + nome,

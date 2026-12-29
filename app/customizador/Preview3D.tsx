@@ -30,6 +30,7 @@ import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, 
 import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
 import { construirRodas, isRodaDentada, COR_RODA, configRodas, medidasRodas, type MedidasRodas } from '@/lib/rodaDentada';
+import { construirSuporteComando, isSuporteComando, CORES_COMANDO } from '@/lib/suporteComando';
 import { construirEmpilhavel, medidasEmpilhavel, isCaixaEmpilhavel, CORES_EMPILHAVEL } from '@/lib/caixaEmpilhavel';
 const construirMedidas = (p: Record<string, any>) => medidasRodas(configRodas(p));
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
@@ -1991,6 +1992,47 @@ function CaixaEmpilhavelPreview({ params, pilha }: { params: Record<string, any>
   return <primitive object={grupo} />;
 }
 
+// ── Suporte para comando com nick (apoio = "comando") — ver lib/suporteComando.ts ──
+function SuporteComandoPreview({ params }: { params: Record<string, any> }) {
+  const fontPath = ETIQUETA_FONT_MAP[String(params.fonte || 'Open Sans')] ?? ETIQUETA_FONT_MAP['Open Sans'];
+  const [font, setFont] = useState<Font | null>(null);
+  useEffect(() => {
+    let cancelado = false;
+    carregarFont(fontPath).then((f) => { if (!cancelado) setFont(f); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [fontPath]);
+  const geomKey = JSON.stringify([Object.entries(params).filter(([k]) => !k.startsWith('cor_')), !!font, fontPath]);
+  const { grupo, raio, meio } = useMemo(() => {
+    const pecas = construirSuporteComando(params, font);
+    const dentro = new THREE.Group(), g = new THREE.Group();
+    for (const parte of ['suporte', 'placa', 'nick'] as const) {
+      const malha = malhaDeTriangulos(pecas[parte], CORES_COMANDO[parte]);
+      if (malha) { malha.userData = { parte }; dentro.add(malha); }
+    }
+    const cx = new THREE.Box3().setFromObject(dentro), c = cx.getCenter(new THREE.Vector3()), t = cx.getSize(new THREE.Vector3());
+    dentro.position.set(-c.x, -c.y, -cx.min.z);   // pousado na grelha
+    g.add(dentro);
+    g.rotation.x = -Math.PI / 2;
+    return { grupo: g, raio: Math.max(30, t.length() / 2), meio: t.z / 2 };
+  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => libertarGrupo(grupo), [grupo]);
+  useEffect(() => {
+    grupo.traverse((o) => {
+      const parte = o.userData?.parte as keyof typeof CORES_COMANDO | undefined;
+      if (parte) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(corDe(params[`cor_${parte}`], CORES_COMANDO[parte]));
+    });
+  }, [grupo, chaveCores(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // câmara: aproxima quando se mostra só a placa
+  const { camera, controls } = useThree() as any;
+  const passoCam = Math.round(raio / 15), alvo = Math.round(meio);
+  useEffect(() => {
+    const v = camera.position.clone(); v.y -= controls?.target?.y ?? 0; if (v.lengthSq() < 1e-6) v.set(0.6, 0.6, 1);
+    camera.position.copy(v.normalize().multiplyScalar(raio * 2.9)); camera.position.y += alvo; camera.updateProjectionMatrix();
+    controls?.target?.set(0, alvo, 0); controls?.update?.();
+  }, [passoCam, alvo, camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <primitive object={grupo} />;
+}
+
 // ── Rodas dentadas (roda = "dentada") — ver lib/rodaDentada.ts (a mesma malha do STL) ──
 // Com par, a roda 2 aparece já engrenada à distância entre eixos; "Rodar" põe as duas a girar
 // (a roda 2 à razão z1/z2, no sentido contrário). A câmara afasta-se conforme o tamanho.
@@ -2095,11 +2137,13 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const medidasRoda = useMemo(() => (isRodaModelo ? construirMedidas(params) : null), [isRodaModelo, JSON.stringify(params)]); // eslint-disable-line react-hooks/exhaustive-deps
   // Caixa empilhável: parâmetro escondido caixa = "empilhavel" (lib/caixaEmpilhavel.ts)
   const isEmpilhavelModelo = !isPetTag && isCaixaEmpilhavel(params);
+  // Suporte para comando: parâmetro escondido apoio = "comando" (lib/suporteComando.ts)
+  const isComandoModelo = !isPetTag && isSuporteComando(params);
   // Ponto cruz e contas com letras: parâmetro escondido peca_pp3d (lib/bordadoContas.js)
   const modeloBordado = isPetTag ? null : (geradorBordado(params) as string | null);
   const isBordadoModelo = !!modeloBordado, isContasModelo = modeloBordado === 'contas-letras' || modeloBordado === 'candeeiro-modular';
   const isCandeeiroContas = modeloBordado === 'candeeiro-modular' || isContasModelo && String(params.usar ?? 'Candeeiro').startsWith('Candeeiro');
-  const outroModelo = isBordadoModelo || isEmpilhavelModelo || isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
+  const outroModelo = isComandoModelo || isBordadoModelo || isEmpilhavelModelo || isRodaModelo || isAmbientadorModelo || isPetTag || isNameKey || isLetraNome || isCaixaLuz || isPatamares || isEsquadro || isEtiqueta || isCaixaPcbModelo || isTelemovelModelo || isPortaChavesModelo || isPortaChavesExtra || isMarcadoresModelo;
   const isBaseCoposModelo = !outroModelo && isBaseCopos(params);
   const isSuporteModelo   = !outroModelo && !isBaseCoposModelo && isSuporteBases(params);
   const isNomeFlexModelo  = !outroModelo && !isBaseCoposModelo && !isSuporteModelo && isNomeFlexivel(params);
@@ -2121,7 +2165,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <Canvas
         camera={{
-          position: isBordadoModelo ? [40, 220, 180] : isEmpilhavelModelo ? [-130, 170, 220] : isRodaModelo ? [60, 70, 90] : isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
+          position: isComandoModelo ? [130, 130, 220] : isBordadoModelo ? [40, 220, 180] : isEmpilhavelModelo ? [-130, 170, 220] : isRodaModelo ? [60, 70, 90] : isAmbientadorModelo ? [55, 75, 95] : isPortaChavesModelo ? [70, 75, 85] : isPortaChavesExtra ? [0, 85, 75] : isMarcadoresModelo ? [0, 190, 120] : isIluminaria ? [230, 200, 230] : isTelemovelModelo ? [210, 120, 190] : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? [0, 170, 300] : isPetTag ? [0, -60, 50] : isEnfeiteModelo ? [0, -100, 170] : isDobravelModelo ? [0, -260, 220] : isEtiqueta ? [0, -70, 90] : isBaseCoposModelo ? [0, -95, 120] : isSuporteModelo ? [0, -150, 120] : isNomeFlexModelo ? [0, -150, 150] : (isNameKey || isPatamares) ? [0, -60, 120] : isLetraNome ? [0, -220, 160] : isCaixaLuzNome ? [0, -60, 60] : isCaixaLuz ? [0, -280, 240] : isEsquadro ? [180, 140, 180] : [120, 90, 120],
           fov: 45,
           near: 0.1,
           far: 2500,
@@ -2150,7 +2194,9 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             cellColor="#0b0f14"
           />
 
-          {isBordadoModelo ? (
+          {isComandoModelo ? (
+            <SuporteComandoPreview params={params} />
+          ) : isBordadoModelo ? (
             <BordadoContasPreview params={params} exemplo={exemploBordado && !isContasModelo} luzAcesa={luzAcesa && isCandeeiroContas} onInfo={setInfoBordado} />
           ) : isEmpilhavelModelo ? (
             <CaixaEmpilhavelPreview params={params} pilha={pilha} />
@@ -2216,8 +2262,8 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
             makeDefault
             enablePan={false}
             target={isIluminaria ? [0, 80, 0] : isTelemovelModelo ? [0, 60, 0] : (isDecoModelo || isNatalDecoModelo) ? [0, 50, 0] : isArvoreModelo ? [0, 70, 0] : undefined}
-            minDistance={isBordadoModelo ? 30 : isEmpilhavelModelo ? 40 : isRodaModelo ? 8 : isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
-            maxDistance={isBordadoModelo ? 2000 : isEmpilhavelModelo ? 1500 : isRodaModelo ? 2000 : isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
+            minDistance={isComandoModelo ? 40 : isBordadoModelo ? 30 : isEmpilhavelModelo ? 40 : isRodaModelo ? 8 : isAmbientadorModelo ? 40 : (isPortaChavesModelo || isPortaChavesExtra) ? 30 : isMarcadoresModelo ? 60 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 60 : isPetTag ? 20 : (isEtiqueta || isEnfeiteModelo) ? 40 : isCaixaPcbModelo ? 40 : isLetraNome ? 100 : isCaixaLuzNome ? 30 : isCaixaLuz ? 160 : isEsquadro ? 60 : 80}
+            maxDistance={isComandoModelo ? 900 : isBordadoModelo ? 2000 : isEmpilhavelModelo ? 1500 : isRodaModelo ? 2000 : isAmbientadorModelo ? 300 : (isPortaChavesModelo || isPortaChavesExtra) ? 260 : isMarcadoresModelo ? 500 : (isDecoModelo || isArvoreModelo || isNatalDecoModelo) ? 900 : isPetTag ? 200 : (isEtiqueta || isEnfeiteModelo) ? 300 : isCaixaPcbModelo ? 900 : isLetraNome ? 500 : isCaixaLuzNome ? 300 : isCaixaLuz ? 850 : isEsquadro ? 700 : 400}
             maxPolarAngle={isEsquadro ? Math.PI : Math.PI / 2.1}
           />
         </Suspense>
