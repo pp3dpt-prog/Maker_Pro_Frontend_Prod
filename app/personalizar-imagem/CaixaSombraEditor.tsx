@@ -8,8 +8,8 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import DownloadStlButton from '@/components/DownloadStlButton';
 // @ts-ignore — módulo JS partilhado com o backend (Maker_Pro_Docker_Prod/app)
-import { construirSombra, leds, lerImagem, light, mascaraSombra, medidas, melhorPosicao, LADO_MAX, PADRAO_SOMBRA } from '@/lib/caixaSombra';
-import { Botoes, Peca, Slider, c } from './FotoComum';
+import { construirSombra, leds, lerImagem, light, mascaraFundo, mascaraSombra, medidas, medidasFundo, melhorPosicao, sample, LADO_MAX, PADRAO_SOMBRA } from '@/lib/caixaSombra';
+import { Botoes, Cor, Peca, Slider, c } from './FotoComum';
 
 type Medidas = { ax: number; ay: number; h: number; t: number; mm: number; cx: number; cy: number };
 type Parte = { name: string; tris: number[]; size: number[]; place: (x: number, y: number, z: number) => number[]; dir?: number[]; up?: number };
@@ -27,10 +27,11 @@ type Props = {
   onDownloadSuccess: () => void;
 };
 
-const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', tubo: 'Tubo da luz', 'tampa-luz': 'Tampa da luz', 'suporte-led': 'Suporte do LED' };
+const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', tubo: 'Tubo da luz', 'tampa-luz': 'Tampa da luz', 'suporte-led': 'Suporte do LED', fundo: 'Painel de fundo', 'fundo-desenho': 'Desenho do fundo' };
 const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#94a3b8'];
 const N = 640;
 const CENTRO = { pos_x: 50, pos_y: 50 };
+const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const vistaDe = (M: Silhueta, p: Medidas) => ({ x: (M.w / 2 - p.cx) * p.mm, y: (p.cy - M.h / 2) * p.mm, s: Math.max(M.w, M.h) * p.mm * 1.25 });
 
 /** Imagem (PNG, JPG, WebP ou SVG) → canvas reduzido ao tamanho com que o servidor trabalha. */
@@ -46,7 +47,8 @@ async function paraCanvas(origem: Blob): Promise<HTMLCanvasElement> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra) {
+type Fundo = { F: Silhueta; m: any; cor: string; desenho: string };
+function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra, fundo: Fundo | null) {
   const g = cv.getContext('2d')!, im = g.createImageData(N, N), p = r.p, L = leds(p), v = vistaDe(M, p);
   const ref = (light as any)([], { ...p, ax: 1e6, ay: 1e6 }, p.ax, 0, L)[1];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -59,7 +61,20 @@ function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra) {
   g.putImageData(im, 0, 0);
   const k = N / v.s, x = (-p.ax - v.x) * k + N / 2, y = (v.y - p.ay) * k + N / 2;
   g.fillStyle = '#ffe9ab'; g.strokeStyle = '#1c1303'; g.lineWidth = 5;
-  g.fillRect(x, y, 2 * p.ax * k, 2 * p.ay * k); g.strokeRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
+  g.fillRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
+  if (fundo) {
+    const x0 = Math.max(0, Math.ceil(x)), y0 = Math.max(0, Math.ceil(y)), w = Math.min(N, Math.floor(x + 2 * p.ax * k)) - x0, h = Math.min(N, Math.floor(y + 2 * p.ay * k)) - y0;
+    if (w > 0 && h > 0) {
+      const f = g.createImageData(w, h), a = rgb(fundo.cor), b = rgb(fundo.desenho);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const e = Math.max(0, Math.min(1, ((sample as any)(fundo.F, fundo.m, v.x + ((i + x0) / N - 0.5) * v.s, v.y - ((j + y0) / N - 0.5) * v.s) - 0.5) * 3 + 0.5)), q = (j * w + i) * 4;
+        for (let c = 0; c < 3; c++) f.data[q + c] = a[c] + (b[c] - a[c]) * e;
+        f.data[q + 3] = 255;
+      }
+      g.putImageData(f, x0, y0);
+    }
+  }
+  g.strokeRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
   // a tampa preta que esconde o LED
   g.fillStyle = '#14100a'; g.beginPath(); g.arc(N / 2 - v.x * k, N / 2 + v.y * k, 6.65 * k, 0, 7); g.fill();
 }
@@ -72,6 +87,9 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
   const [semFundo, setSemFundo] = useState(false);
   const [leitura, setLeitura] = useState<Leitura | null>(null);
   const [imagePath, setImagePath] = useState('');
+  const [outra, setOutra] = useState<{ nome: string; leitura: Leitura; path: string } | null>(null);
+  const [corFundo, setCorFundo] = useState('#d81f26');
+  const [corDesenho, setCorDesenho] = useState('#14100a');
   const [trabalho, setTrabalho] = useState('');
   const [erro, setErro] = useState('');
   const set = (k: string, v: any) => setP(prev => ({ ...prev, [k]: v }));
@@ -102,6 +120,20 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
       if (atual()) setImagePath(caminho);
     } catch (e: any) { if (atual()) setErro(e.message); } finally { if (atual()) setTrabalho(''); }
   }
+  async function escolherFundo(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) { setErro('Imagem demasiado grande (máx. 25 MB).'); return; }
+    const id = ++lote.current, atual = () => id === lote.current;
+    setErro(''); setTrabalho('A enviar a imagem do fundo…');
+    try {
+      const cv = await paraCanvas(file);
+      const l = lerImagem({ data: cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height }) as Leitura;
+      const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'));
+      if (!b) throw new Error('Não consegui preparar a imagem.');
+      const path = await onUpload(new File([b], 'fundo.png', { type: 'image/png' }));
+      if (atual()) setOutra({ nome: file.name, leitura: l, path });
+    } catch (e: any) { if (atual()) setErro(e.message); } finally { if (atual()) setTrabalho(''); }
+  }
   function escolher(file: File | undefined) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) { setErro('Imagem demasiado grande (máx. 25 MB).'); return; }
@@ -112,10 +144,11 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
   // ── Geometria no browser ──
   const pd = useDeferredValue(p);
   const M = useMemo<Silhueta | null>(() => (leitura ? mascaraSombra(leitura, { limiar: pd.limiar, inverter: pd.inverter, suavizar: pd.suavizar }) as Silhueta | null : null), [leitura, pd.limiar, pd.inverter, pd.suavizar]);
+  const F = useMemo<Silhueta | null>(() => (M ? mascaraFundo(M, outra?.leitura ?? null, { fundo: pd.fundo, fundo_inverter: pd.fundo_inverter }) as Silhueta | null : null), [M, outra, pd.fundo, pd.fundo_inverter]);
   const { r, falha } = useMemo<{ r: Sombra | null; falha: string }>(() => {
     if (!M) return { r: null, falha: leitura ? 'Não encontrei nenhuma silhueta. Ajusta o limiar ou inverte claro e escuro.' : '' };
-    try { return { r: construirSombra(M, pd) as unknown as Sombra, falha: '' }; } catch (e: any) { return { r: null, falha: e.message }; }
-  }, [M, pd, leitura]);
+    try { return { r: construirSombra(M, pd, F as any) as unknown as Sombra, falha: '' }; } catch (e: any) { return { r: null, falha: e.message }; }
+  }, [M, F, pd, leitura]);
   const montadas = useMemo(() => (r && vista === 'pecas' ? r.parts.map(q => {
     const d = separadas ? 45 : 0, o: number[] = new Array(q.tris.length);
     for (let i = 0; i < o.length; i += 3) {
@@ -130,7 +163,7 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
   }) : []), [r, vista, separadas]);
 
   const tela = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (tela.current && M && r && vista === 'sombra') desenhar(tela.current, M, r); }, [M, r, vista]);
+  useEffect(() => { if (tela.current && M && r && vista === 'sombra') desenhar(tela.current, M, r, F && { F, m: medidasFundo(F, r.p, pd), cor: corFundo, desenho: corDesenho }); }, [M, F, r, vista, pd, corFundo, corDesenho]);
   const arrasto = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   function arrastar(e: React.PointerEvent<HTMLCanvasElement>) {
     const a = arrasto.current; if (!a || !M) return;
@@ -138,7 +171,8 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
     setP(prev => ({ ...prev, pos_x: lim(a.px + (e.clientX - a.x) * k / M.w * 100), pos_y: lim(a.py + (e.clientY - a.y) * k / M.h * 100) }));
   }
 
-  const paramsDownload = useMemo(() => ({ ...p, image_path: imagePath }), [p, imagePath]);
+  const paramsDownload = useMemo(() => ({ ...p, image_path: imagePath, ...(p.fundo === 'Outra' && outra ? { fundo_path: outra.path } : {}) }), [p, imagePath, outra]);
+  const faltaFundo = p.fundo !== 'Nenhum' && !F;
   const pilhas = p.alimentacao === 'Pilhas', estado = trabalho || erro || falha;
 
   return (
@@ -178,7 +212,26 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
         </div>
 
         <div style={c.bloco}>
-          <p style={c.titulo}>4 · Peças e luz</p>
+          <p style={c.titulo}>4 · Imagem no fundo da caixa</p>
+          <Botoes valor={p.fundo} onChange={v => set('fundo', v)} opcoes={[{ v: 'Nenhum', t: 'Sem imagem' }, { v: 'Mesma', t: 'A da sombra' }, { v: 'Outra', t: 'Outra imagem' }]} />
+          {p.fundo === 'Outra' && (
+            <label style={{ ...c.seg(false), textAlign: 'center', padding: '14px 10px', borderStyle: 'dashed' }}>
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: 'none' }}
+                onChange={e => { escolherFundo(e.target.files?.[0]); e.target.value = ''; }} disabled={!userId || !!trabalho} />
+              {!userId ? '🔒 Inicia sessão para carregar' : outra ? `🖼️ ${outra.nome} — trocar` : '📁 Escolher a imagem do fundo'}
+            </label>
+          )}
+          {p.fundo !== 'Nenhum' && (<>
+            <Slider label="Tamanho do desenho" valor={p.fundo_tamanho} min={30} max={150} passo={1} unidade="%" onChange={v => set('fundo_tamanho', v)} />
+            <Slider label="Mais abaixo / mais acima" valor={p.fundo_y} min={-60} max={60} passo={1} unidade="%" onChange={v => set('fundo_y', v)} />
+            {p.fundo === 'Outra' && <button type="button" aria-pressed={!!p.fundo_inverter} style={c.seg(!!p.fundo_inverter)} onClick={() => set('fundo_inverter', p.fundo_inverter ? 0 : 1)}>Inverter claro e escuro</button>}
+            <div style={c.linha}><Cor label="Cor do fundo" valor={corFundo} onChange={setCorFundo} /><Cor label="Cor do desenho" valor={corDesenho} onChange={setCorDesenho} /></div>
+            <p style={c.ajuda}>Painel fino que assenta dentro da caixa, com a imagem em duas cores. As cores são só para veres aqui: na impressão contam os filamentos que usares.</p>
+          </>)}
+        </div>
+
+        <div style={c.bloco}>
+          <p style={c.titulo}>5 · Peças e luz</p>
           <Slider label="Espessura das paredes" valor={p.espessura} min={1.2} max={3} passo={0.2} onChange={v => set('espessura', v)} />
           <Slider label="Largura das pontes" valor={p.ponte} min={1} max={4} passo={0.2} onChange={v => set('ponte', v)} />
           <Botoes valor={p.alimentacao} onChange={v => set('alimentacao', v)} opcoes={[{ v: 'USB', t: 'USB 5 V' }, { v: 'Pilhas', t: '3 pilhas AA' }]} />
@@ -193,7 +246,7 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
             </div>
           )}
           {bloqueioMsg && <a href="/pricing" style={{ textAlign: 'center', padding: '10px 14px', borderRadius: 10, background: 'rgba(167,139,250,0.1)', border: '1px solid rgba(167,139,250,0.3)', color: '#a78bfa', fontWeight: 700, fontSize: 13, textDecoration: 'none' }}>🔒 {bloqueioMsg}</a>}
-          {canDownload && r && imagePath && !trabalho && (
+          {canDownload && r && imagePath && !trabalho && !faltaFundo && (
             <DownloadStlButton key={JSON.stringify(paramsDownload)} designId={designId} params={paramsDownload} onSuccess={onDownloadSuccess} label={`Download STL (${r.parts.length} ficheiros)`} />
           )}
         </div>
@@ -213,7 +266,7 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
                 <ambientLight intensity={1.3} />
                 <directionalLight position={[150, 250, 350]} intensity={1.8} />
                 <directionalLight position={[-200, -150, 100]} intensity={0.7} />
-                {montadas.map((t, i) => <Peca key={r.parts[i].name} tris={t} cor={CORES[i]} />)}
+                {montadas.map((t, i) => <Peca key={r.parts[i].name} tris={t} cor={r.parts[i].name === 'fundo' ? corFundo : r.parts[i].name === 'fundo-desenho' ? corDesenho : CORES[i]} />)}
                 <OrbitControls makeDefault enableDamping />
               </Canvas>
             </div>
