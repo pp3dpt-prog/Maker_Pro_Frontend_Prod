@@ -14,6 +14,7 @@ import TermoformagemEditor from './TermoformagemEditor';
 import CaixaLuzNeonEditor from './CaixaLuzNeonEditor';
 import QuadroFotoEditor from './QuadroFotoEditor';
 import StencilFotoEditor from './StencilFotoEditor';
+import CaixaSombraEditor from './CaixaSombraEditor';
 import styles from '@/app/customizador/ConfiguratorLayout.module.css';
 
 type GenerationSchema = {
@@ -589,6 +590,25 @@ export default function PageInner() {
       <>
         {cabecalhoEditor}
         <StencilFotoEditor
+          designId={designId}
+          nome={design.nome}
+          userId={userId}
+          canDownload={!!userId && canDownloadStl && !semDownloads}
+          bloqueioMsg={!userId ? null : stlBloqueadoDownload ? (design.acesso_maker ? `Plano ${design.acesso_maker} para descarregar` : 'Download não disponível neste plano') : semDownloads ? 'Limite mensal de downloads atingido — upgrade do plano' : null}
+          downloadsInfo={userId && isMaker ? { usados: userProfile?.downloads_mes ?? 0, limite: userProfile?.downloads_limite ?? 3 } : null}
+          onUpload={file => handleFileUpload('image_path', file)}
+          onDownloadSuccess={handleDownloadSuccess}
+        />
+      </>
+    );
+  }
+
+  // Caixa de sombra (imagem do cliente → paredes recortadas que projetam a figura): editor próprio
+  if ((design.generation_schema as any)?.engine === 'caixa-sombra') {
+    return (
+      <>
+        {cabecalhoEditor}
+        <CaixaSombraEditor
           designId={designId}
           nome={design.nome}
           userId={userId}
