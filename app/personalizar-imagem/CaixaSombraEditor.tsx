@@ -27,8 +27,8 @@ type Props = {
   onDownloadSuccess: () => void;
 };
 
-const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', tubo: 'Tubo da luz', 'tampa-luz': 'Tampa da luz', 'suporte-led': 'Suporte do LED', fundo: 'Painel de fundo', 'fundo-desenho': 'Desenho do fundo' };
-const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#94a3b8'];
+const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', tubo: 'Tubo da luz', 'tampa-luz': 'Tampa da luz', 'suporte-led': 'Suporte do LED', fundo: 'Painel de fundo', 'tampa-bateria': 'Tampa da bateria', 'fundo-desenho': 'Desenho do fundo' };
+const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#94a3b8', '#cbd5e1'];
 const N = 640;
 const CENTRO = { pos_x: 50, pos_y: 50 };
 const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -63,7 +63,8 @@ function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra, fundo: Fundo | 
   g.fillStyle = '#ffe9ab'; g.strokeStyle = '#1c1303'; g.lineWidth = 5;
   g.fillRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
   if (fundo) {
-    const x0 = Math.max(0, Math.ceil(x)), y0 = Math.max(0, Math.ceil(y)), w = Math.min(N, Math.floor(x + 2 * p.ax * k)) - x0, h = Math.min(N, Math.floor(y + 2 * p.ay * k)) - y0;
+    const px = x + (p.ax - fundo.m.X) * k, py = y + (p.ay - fundo.m.Y) * k;
+    const x0 = Math.max(0, Math.ceil(px)), y0 = Math.max(0, Math.ceil(py)), w = Math.min(N, Math.floor(px + 2 * fundo.m.X * k)) - x0, h = Math.min(N, Math.floor(py + 2 * fundo.m.Y * k)) - y0;
     if (w > 0 && h > 0) {
       const f = g.createImageData(w, h), a = rgb(fundo.cor), b = rgb(fundo.desenho);
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -173,7 +174,7 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
 
   const paramsDownload = useMemo(() => ({ ...p, image_path: imagePath, ...(p.fundo === 'Outra' && outra ? { fundo_path: outra.path } : {}) }), [p, imagePath, outra]);
   const faltaFundo = p.fundo !== 'Nenhum' && !F;
-  const pilhas = p.alimentacao === 'Pilhas', estado = trabalho || erro || falha;
+  const pilhas = p.alimentacao === 'Pilhas', bateria = p.alimentacao === 'Bateria', estado = trabalho || erro || falha;
 
   return (
     <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start', padding: '20px 24px 40px' }}>
@@ -234,8 +235,8 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
           <p style={c.titulo}>5 · Peças e luz</p>
           <Slider label="Espessura das paredes" valor={p.espessura} min={1.2} max={3} passo={0.2} onChange={v => set('espessura', v)} />
           <Slider label="Largura das pontes" valor={p.ponte} min={1} max={4} passo={0.2} onChange={v => set('ponte', v)} />
-          <Botoes valor={p.alimentacao} onChange={v => set('alimentacao', v)} opcoes={[{ v: 'USB', t: 'USB 5 V' }, { v: 'Pilhas', t: '3 pilhas AA' }]} />
-          <p style={c.ajuda}>Um só LED branco de 5 mm "chapéu de palha", de 0,5 W, com uma resistência de {pilhas ? 15 : 18} Ω. Fica no topo do tubo, tapado por cima, e a luz sai a toda a volta por um anel de acrílico transparente de 10 mm. {pilhas ? 'Nunca uses 4 pilhas alcalinas: queimam o LED.' : 'Gasta cerca de 0,1 A.'}</p>
+          <Botoes valor={p.alimentacao} onChange={v => set('alimentacao', v)} opcoes={[{ v: 'USB', t: 'Cabo USB' }, { v: 'Bateria', t: 'Bateria' }, { v: 'Pilhas', t: '3 pilhas AA' }]} />
+          <p style={c.ajuda}>Um só LED branco de 5 mm "chapéu de palha", de 0,5 W, com uma resistência de {bateria ? 10 : pilhas ? 15 : 18} Ω. Fica no topo do tubo, tapado por cima, e a luz sai a toda a volta por um anel de acrílico transparente de 10 mm. {bateria ? 'Bateria LiPo 103450 com proteção, carregador TP4056 USB-C e interruptor de 10 × 15 mm, escondidos na base. A ficha e o interruptor ficam por baixo da caixa. Precisa de pelo menos 120 × 110 mm.' : pilhas ? 'Nunca uses 4 pilhas alcalinas: queimam o LED.' : 'Gasta cerca de 0,1 A.'}</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
