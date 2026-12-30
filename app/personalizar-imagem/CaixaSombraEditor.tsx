@@ -27,9 +27,9 @@ type Props = {
   onDownloadSuccess: () => void;
 };
 
-const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', haste: 'Haste dos LEDs', tampa: 'Tampa frontal (branco)', 'tampa-desenho': 'Desenho da tampa (preto)' };
-const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#f8fafc', '#1e1b18'];
-const N = 340;
+const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', haste: 'Haste dos LEDs', separador: 'Separador dos LEDs (preto)', tampa: 'Tampa frontal (branco)', 'tampa-desenho': 'Desenho da tampa (preto)' };
+const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#f8fafc', '#1e1b18'];
+const N = 640;
 const CENTRO = { pos_x: 50, pos_y: 50 };
 const vistaDe = (M: Silhueta, p: Medidas) => ({ x: (M.w / 2 - p.cx) * p.mm, y: (p.cy - M.h / 2) * p.mm, s: Math.max(M.w, M.h) * p.mm * 1.25 });
 
@@ -66,9 +66,9 @@ function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra) {
   g.putImageData(im, 0, 0);
   if (p.tampa) return;
   const k = N / v.s, x = (-p.ax - v.x) * k + N / 2, y = (v.y - p.ay) * k + N / 2;
-  g.fillStyle = '#ffe9ab'; g.strokeStyle = '#1c1303'; g.lineWidth = 3;
+  g.fillStyle = '#ffe9ab'; g.strokeStyle = '#1c1303'; g.lineWidth = 5;
   g.fillRect(x, y, 2 * p.ax * k, 2 * p.ay * k); g.strokeRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
-  g.fillStyle = '#1d4ed8'; g.beginPath(); g.arc(N / 2 - v.x * k, N / 2 + v.y * k, 5, 0, 7); g.fill();
+  g.fillStyle = '#1d4ed8'; g.beginPath(); g.arc(N / 2 - v.x * k, N / 2 + v.y * k, 9, 0, 7); g.fill();
 }
 
 export default function CaixaSombraEditor({ designId, nome, userId, canDownload, bloqueioMsg, downloadsInfo, onUpload, onDownloadSuccess }: Props) {
