@@ -6,7 +6,7 @@ import STLViewer from '@/components/STLViewer';
 import LoadingViewer from './LoadingViewer';
 import { isEtiquetaMochila } from '@/lib/etiquetaMochila';
 import { isAmbientadorCarro } from '@/lib/ambientadorCarro';
-import { isRodaDentada } from '@/lib/rodaDentada';
+import { isRodaDentada } from '@/lib/rodasDentadas';
 import { isCaixaEmpilhavel } from '@/lib/caixaEmpilhavel';
 import { isSuporteComando } from '@/lib/suporteComando';
 import { geradorBordado } from './BordadoContasPreview';
@@ -97,7 +97,7 @@ export default function CustomizadorClient({
   const isAmbientadorModelo = !hasPetTagPreview && isAmbientadorCarro(params);
   // Porta-chaves com imagem e texto / camisola: parâmetro escondido porta_chaves (ver lib/portaChavesExtra.ts)
   const isPortaChavesExtra = !hasPetTagPreview && !!modeloPortaChavesExtra(params);
-  // Rodas dentadas: parâmetro escondido roda = "dentada" (ver lib/rodaDentada.ts)
+  // Rodas dentadas: parâmetro escondido roda = "dentada" (ver lib/rodasDentadas.js)
   const isRodaModelo = !hasPetTagPreview && isRodaDentada(params);
   // Caixa empilhável: parâmetro escondido caixa = "empilhavel" (ver lib/caixaEmpilhavel.ts)
   const isEmpilhavelModelo = !hasPetTagPreview && isCaixaEmpilhavel(params);

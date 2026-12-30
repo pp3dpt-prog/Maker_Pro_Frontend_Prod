@@ -68,7 +68,8 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
   const paramVisivel = ([, def]: [string, any]): boolean => {
     const cond = def.ui?.visible_when;
     if (!cond) return true;
-    return Object.entries(cond).every(([param, constraint]: [string, any]) => {
+    // lista de condições: basta uma
+    return (Array.isArray(cond) ? cond : [cond]).some((grupo: any) => Object.entries(grupo).every(([param, constraint]: [string, any]) => {
       const bruto = values[param] ?? (schema.parameters as any)[param]?.default;
       const val = Number(bruto ?? 0);
       if (constraint.min !== undefined && val < constraint.min) return false;
@@ -78,7 +79,7 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
       if (constraint.ne !== undefined && String(bruto ?? '') === String(constraint.ne)) return false;
       if (Array.isArray(constraint.in) && !constraint.in.map(String).includes(String(bruto ?? ''))) return false;
       return true;
-    });
+    }));
   };
 
   const parameters = Object.entries(schema.parameters)
@@ -90,7 +91,9 @@ export default function GeneratedEditor({ schema, values, onChange, onFileUpload
     <div className="space-y-4">
       {parameters.map(([name, def]: any) => {
         const ui     = def.ui || {};
-        const label  = rotuloLetra(name, ui.label || name);
+        // label_por: rótulo conforme outro parâmetro, p.ex. { "param": "modelo", "valores": { "Planetária": "Dentes do sol" } }
+        const porValor = ui.label_por && ui.label_por.valores?.[String(values[ui.label_por.param] ?? (schema.parameters as any)[ui.label_por.param]?.default ?? '')];
+        const label  = rotuloLetra(name, porValor || ui.label || name);
         const step   = ui.step ?? 1;
         const type   = ui.widget;
         const unit   = def.unit;

@@ -29,10 +29,9 @@ import { construirMarcadorExtra, construirMarcadorFoto, modeloMarcadorExtra, tem
 import { construirMarcadores, isMarcadoresCopo, nomesMarcadores, imagemEnfeite, numCoresEnfeite } from '@/lib/marcadoresCopo';
 import { modeloPortaChavesExtra, construirImagemTexto, construirCamisola, construirFrenteVerso, imagemPCIT, imagemVersoFV, larguraImagemPCIT, numCoresPCIT, numCoresVersoFV, temTextoPCIT, temTextoFV, temTextoCamisola, type ImagemPCIT } from '@/lib/portaChavesExtra';
 import { construirAmbientador, isAmbientadorCarro, CORES_AMBIENTADOR, ROT as ROT_AMBIENTADOR, REG_FECHO } from '@/lib/ambientadorCarro';
-import { construirRodas, isRodaDentada, COR_RODA, configRodas, medidasRodas, type MedidasRodas } from '@/lib/rodaDentada';
+import { gerarRodas, isRodaDentada, COR_RODA } from '@/lib/rodasDentadas';
 import { construirSuporteComando, isSuporteComando, CORES_COMANDO } from '@/lib/suporteComando';
 import { construirEmpilhavel, medidasEmpilhavel, isCaixaEmpilhavel, CORES_EMPILHAVEL } from '@/lib/caixaEmpilhavel';
-const construirMedidas = (p: Record<string, any>) => medidasRodas(configRodas(p));
 import IluminariaPreview, { geradorIluminaria } from './IluminariaPreview';
 import BordadoContasPreview, { geradorBordado } from './BordadoContasPreview';
 import { EstimadorCena, CartaoEstimativa, type DadosEstimativa } from './EstimativaCusto';
@@ -2033,36 +2032,40 @@ function SuporteComandoPreview({ params }: { params: Record<string, any> }) {
   return <primitive object={grupo} />;
 }
 
-// ── Rodas dentadas (roda = "dentada") — ver lib/rodaDentada.ts (a mesma malha do STL) ──
-// Com par, a roda 2 aparece já engrenada à distância entre eixos; "Rodar" põe as duas a girar
-// (a roda 2 à razão z1/z2, no sentido contrário). A câmara afasta-se conforme o tamanho.
-function RodaDentadaPreview({ params, rodar }: { params: Record<string, any>; rodar: boolean }) {
-  const geomKey = JSON.stringify(Object.entries(params).filter(([k]) => !k.startsWith('cor_')));
-  const { grupo, r1, r2, razao, raio } = useMemo(() => {
-    const { roda1, roda2, medidas, rot2, cfg } = construirRodas(params);
-    const g = new THREE.Group(), a = new THREE.Group(), b = new THREE.Group();
-    const m1 = malhaDeTriangulos(roda1, COR_RODA); if (m1) a.add(m1);
-    if (roda2) { const m2 = malhaDeTriangulos(roda2, COR_RODA); if (m2) b.add(m2); b.position.x = medidas.dist; b.rotation.z = rot2; }
-    g.add(a); g.add(b);
-    if (roda2) g.position.x = -medidas.dist / 2;   // centra o par (depois da rotação, fica em x)
-    const pai = new THREE.Group(); pai.add(g); pai.rotation.x = -Math.PI / 2;
-    const raio = medidas.par ? medidas.dist / 2 + medidas.de2 / 2 + medidas.de1 / 4 : medidas.de1 / 2;
-    return { grupo: pai, r1: a, r2: b, razao: cfg.z1 / cfg.z2, raio: Math.max(raio, cfg.h) };
-  }, [geomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+// ── Rodas dentadas (roda = "dentada") — ver lib/rodasDentadas.js (as mesmas malhas do STL) ──
+// As peças aparecem montadas; "Rodar" anima o conjunto com montagem(t). A câmara afasta-se conforme o tamanho.
+type Rodas = ReturnType<typeof gerarRodas>;
+function RodaDentadaPreview({ rodas, cor, rodar }: { rodas: Rodas; cor: string; rodar: boolean }) {
+  const { grupo, malhas, raio } = useMemo(() => {
+    const g = new THREE.Group(), pai = new THREE.Group();
+    const modelos = rodas.pecas.map((q: any, i: number) => {
+      const m = malhaDeTriangulos(q.tri, COR_RODA)!;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      if (q.material === 'transparente') { mat.transparent = true; mat.opacity = 0.42; mat.roughness = 0.12; mat.side = THREE.DoubleSide; mat.depthWrite = false; }
+      m.userData.material = q.material; m.userData.tom = i;
+      return m;
+    });
+    const malhas = rodas.montagem(0).map(({ peca, M }: any) => {
+      const m = modelos[peca].clone(); m.matrixAutoUpdate = false; m.matrix.fromArray(M); g.add(m); return m as THREE.Mesh;
+    });
+    const [x, y] = rodas.centro; g.position.set(-x, -y, 0);
+    pai.add(g); pai.rotation.x = -Math.PI / 2; pai.updateMatrixWorld(true);
+    pai.position.y = 0.05 - new THREE.Box3().setFromObject(pai).min.y;   // pousado na grelha
+    return { grupo: pai, malhas, raio: rodas.raio };
+  }, [rodas]);
   useEffect(() => () => libertarGrupo(grupo), [grupo]);
-  const base2 = useRef(0);
-  useEffect(() => { base2.current = r2.rotation.z; }, [r2]);
-  useFrame((_, dt) => {
-    if (!rodar) return;
-    r1.rotation.z += dt * 0.6;
-    r2.rotation.z -= dt * 0.6 * razao;
-  });
-  useEffect(() => { if (!rodar) { r1.rotation.z = 0; r2.rotation.z = base2.current; } }, [rodar, r1, r2]);
-  const cor = corDe(params.cor_roda, COR_RODA);
+  const t = useRef(0);
+  const colocar = (v: number) => rodas.montagem(v).forEach(({ M }: any, i: number) => { malhas[i].matrix.fromArray(M); malhas[i].matrixWorldNeedsUpdate = true; });
+  useFrame((_, dt) => { if (rodar && rodas.anima) { t.current += Math.min(dt, 0.1) * 0.6; colocar(t.current); } });
+  useEffect(() => { if (!rodar) { t.current = 0; colocar(0); } }, [rodar, malhas]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    grupo.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.MeshStandardMaterial).color.set(cor); });
-  }, [grupo, cor]);
-  // câmara: afasta/aproxima quando o tamanho muda muito
+    // nos conjuntos, cada peça leva um tom da cor escolhida para se distinguirem (só na pré-visualização)
+    const luz = new THREE.Color(cor).getHSL({ h: 0, s: 0, l: 0 }).l, outra = new THREE.Color(luz > 0.6 ? '#1f2937' : '#ffffff');
+    for (const m of malhas) {
+      const c = (m.material as THREE.MeshStandardMaterial).color, { material, tom } = m.userData;
+      if (material) c.set(material === 'borracha' ? '#27272a' : '#e8f4fb'); else c.set(cor).lerp(outra, [0, 0.45, 0.2, 0.7][tom] ?? 0);
+    }
+  }, [malhas, cor]);
   const { camera, controls } = useThree() as any;
   useEffect(() => {
     const d = raio * 3.2 + 30;
@@ -2071,12 +2074,6 @@ function RodaDentadaPreview({ params, rodar }: { params: Record<string, any>; ro
     controls?.target?.set(0, 0, 0); controls?.update?.();
   }, [Math.round(raio), camera, controls]); // eslint-disable-line react-hooks/exhaustive-deps
   return <primitive object={grupo} />;
-}
-
-export function medidasTexto(m: MedidasRodas) {
-  const f = (v: number) => v.toLocaleString('pt-PT', { maximumFractionDigits: 2 });
-  return `Módulo ${f(m.m)} · Ø primitivo ${f(m.dp1)} mm · Ø exterior ${f(m.de1)} mm` +
-    (m.par ? ` · roda 2: Ø prim. ${f(m.dp2)} / Ø ext. ${f(m.de2)} mm · entre eixos ${f(m.dist)} mm` : '');
 }
 
 // ── Componente principal ──
@@ -2132,9 +2129,10 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
   const isMarcadoresModelo = !isPortaChavesModelo && !isPortaChavesExtra && (isMarcadoresCopo(params) || !!modeloMarcadorExtra(params));
   // Ambientador para o carro: parâmetro escondido ambientador = "carro" (lib/ambientadorCarro.ts)
   const isAmbientadorModelo = !isPetTag && isAmbientadorCarro(params);
-  // Rodas dentadas: parâmetro escondido roda = "dentada" (lib/rodaDentada.ts)
+  // Rodas dentadas: parâmetro escondido roda = "dentada" (lib/rodasDentadas.js)
   const isRodaModelo = !isPetTag && isRodaDentada(params);
-  const medidasRoda = useMemo(() => (isRodaModelo ? construirMedidas(params) : null), [isRodaModelo, JSON.stringify(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geomRoda = isRodaModelo ? JSON.stringify(Object.entries(params).filter(([k]) => !k.startsWith('cor_'))) : '';
+  const rodas = useMemo(() => (geomRoda ? gerarRodas(params) : null), [geomRoda]); // eslint-disable-line react-hooks/exhaustive-deps
   // Caixa empilhável: parâmetro escondido caixa = "empilhavel" (lib/caixaEmpilhavel.ts)
   const isEmpilhavelModelo = !isPetTag && isCaixaEmpilhavel(params);
   // Suporte para comando: parâmetro escondido apoio = "comando" (lib/suporteComando.ts)
@@ -2201,7 +2199,7 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           ) : isEmpilhavelModelo ? (
             <CaixaEmpilhavelPreview params={params} pilha={pilha} />
           ) : isRodaModelo ? (
-            <RodaDentadaPreview params={params} rodar={rodar} />
+            <RodaDentadaPreview rodas={rodas!} cor={corDe(params.cor_roda, COR_RODA)} rodar={rodar} />
           ) : isAmbientadorModelo ? (
             <AmbientadorPreview params={params} abrir={abrir} cheiro={cheiro} />
           ) : isPortaChavesModelo ? (
@@ -2304,10 +2302,10 @@ export default function Preview3D({ params, stlFilePath, coresPatamares, pecasCa
           ))}
         </div>
       )}
-      {isRodaModelo && medidasRoda && (
+      {rodas && (
         <div style={{ position: 'absolute', left: 12, right: 12, bottom: 64, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: 'rgba(15,23,42,0.8)', borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
-          <span style={{ fontSize: 12, color: '#cbd5e1', flex: 1 }}>⚙️ {medidasTexto(medidasRoda)}</span>
-          {medidasRoda.par && (
+          <span style={{ fontSize: 12, color: '#cbd5e1', flex: 1 }}>⚙️ {rodas.medidas.join(' · ')}{rodas.avisos.map((a: string) => <span key={a} style={{ display: 'block', color: '#fbbf24', marginTop: 3 }}>⚠️ {a}</span>)}</span>
+          {rodas.anima && (
             <button type="button" onClick={() => setRodar((v) => !v)} style={{ padding: '5px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.85)', color: '#e2e8f0', whiteSpace: 'nowrap' }}>
               {rodar ? '⏸ Parar' : '▶ Rodar'}
             </button>

@@ -7,7 +7,7 @@
 // exporta-o logo, mesmo com centenas de dentes e hélice. Todos os contornos são funções polares
 // r(θ) amostradas nos mesmos N ângulos (furo, cubo, raios, dentes); a hélice é uma rotação dos
 // dentes por fatias, arredondada a passos inteiros da grelha (desloca os índices).
-// Se mudares as fórmulas, muda também Maker_Pro_Frontend_Prod/lib/rodaDentada.ts (mesmo algoritmo).
+// Se mudares as fórmulas, muda também Maker_Pro_Frontend_Prod/lib/rodasDentadas.js (mesmo algoritmo, sem o parâmetro modelo).
 //
 // Parâmetros:
 //   definir_por     "Módulo" | "Diâmetro exterior"
