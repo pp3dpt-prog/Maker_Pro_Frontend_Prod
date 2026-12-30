@@ -30,6 +30,7 @@ type Props = {
 const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', haste: 'Haste dos LEDs' };
 const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6'];
 const N = 340;
+const CENTRO = { pos_x: 50, pos_y: 50 };
 const vistaDe = (M: Silhueta, p: Medidas) => ({ x: (M.w / 2 - p.cx) * p.mm, y: (p.cy - M.h / 2) * p.mm, s: Math.max(M.w, M.h) * p.mm * 1.25 });
 
 /** Imagem (PNG, JPG, WebP ou SVG) → canvas reduzido ao tamanho com que o servidor trabalha. */
@@ -89,10 +90,8 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
       const cv = await paraCanvas(origem);
       if (!atual()) return;
       const l = lerImagem({ data: cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height }) as Leitura;
-      setP(prev => {
-        const n = { ...prev, limiar: l.limiar, inverter: l.inverter }, M = mascaraSombra(l, n);
-        return M ? { ...n, ...melhorPosicao(M, n) } : n;
-      });
+      // a caixa começa sempre ao meio da figura
+      setP(prev => ({ ...prev, ...CENTRO, limiar: l.limiar, inverter: l.inverter }));
       setLeitura(l);
       setTrabalho('A enviar a imagem…');
       const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'));
@@ -169,7 +168,8 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
 
         <div style={c.bloco}>
           <p style={c.titulo}>3 · Posição da caixa</p>
-          <button type="button" style={c.seg(false)} disabled={!M} onClick={() => M && setP(prev => ({ ...prev, ...melhorPosicao(M, prev) }))}>Procurar a melhor posição</button>
+          <button type="button" style={c.seg(p.pos_x === 50 && p.pos_y === 50)} disabled={!M} onClick={() => setP(prev => ({ ...prev, ...CENTRO }))}>Pôr a caixa ao meio</button>
+          <button type="button" style={c.seg(false)} disabled={!M} onClick={() => M && setP(prev => ({ ...prev, ...melhorPosicao(M, prev) }))}>Procurar a posição com menos pontes</button>
           <Slider label="Esquerda / direita" valor={p.pos_x} min={0} max={100} passo={0.5} unidade="%" onChange={v => set('pos_x', v)} />
           <Slider label="Cima / baixo" valor={p.pos_y} min={0} max={100} passo={0.5} unidade="%" onChange={v => set('pos_y', v)} />
           <p style={c.ajuda}>Também podes arrastar a caixa na pré-visualização.</p>
