@@ -8,10 +8,10 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import DownloadStlButton from '@/components/DownloadStlButton';
 // @ts-ignore — módulo JS partilhado com o backend (Maker_Pro_Docker_Prod/app)
-import { construirSombra, janela, leds, lerImagem, light, mascaraSombra, medidas, melhorPosicao, sample, LADO_MAX, PADRAO_SOMBRA } from '@/lib/caixaSombra';
+import { construirSombra, leds, lerImagem, light, mascaraSombra, medidas, melhorPosicao, LADO_MAX, PADRAO_SOMBRA } from '@/lib/caixaSombra';
 import { Botoes, Peca, Slider, c } from './FotoComum';
 
-type Medidas = { ax: number; ay: number; h: number; t: number; tampa: number; mm: number; cx: number; cy: number };
+type Medidas = { ax: number; ay: number; h: number; t: number; mm: number; cx: number; cy: number };
 type Parte = { name: string; tris: number[]; size: number[]; place: (x: number, y: number, z: number) => number[]; dir?: number[]; up?: number };
 type Sombra = { p: Medidas; walls: any[]; parts: Parte[]; avisos: string[]; pontes: number; maior: number };
 type Silhueta = { d: Float32Array; w: number; h: number; big: number };
@@ -27,8 +27,8 @@ type Props = {
   onDownloadSuccess: () => void;
 };
 
-const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', haste: 'Haste dos LEDs', separador: 'Separador dos LEDs (preto)', tampa: 'Tampa frontal (branco)', 'tampa-desenho': 'Desenho da tampa (preto)' };
-const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#f8fafc', '#1e1b18'];
+const NOMES: Record<string, string> = { 'parede-cima': 'Parede de cima', 'parede-direita': 'Parede direita', 'parede-baixo': 'Parede de baixo', 'parede-esquerda': 'Parede esquerda', base: 'Base', tubo: 'Tubo da luz', 'tampa-luz': 'Tampa da luz', 'suporte-led': 'Suporte do LED' };
+const CORES = ['#ffd76a', '#ffc12e', '#ffd76a', '#ffc12e', '#f1f5f9', '#3b82f6', '#64748b', '#94a3b8'];
 const N = 640;
 const CENTRO = { pos_x: 50, pos_y: 50 };
 const vistaDe = (M: Silhueta, p: Medidas) => ({ x: (M.w / 2 - p.cx) * p.mm, y: (p.cy - M.h / 2) * p.mm, s: Math.max(M.w, M.h) * p.mm * 1.25 });
@@ -48,27 +48,20 @@ async function paraCanvas(origem: Blob): Promise<HTMLCanvasElement> {
 
 function desenhar(cv: HTMLCanvasElement, M: Silhueta, r: Sombra) {
   const g = cv.getContext('2d')!, im = g.createImageData(N, N), p = r.p, L = leds(p), v = vistaDe(M, p);
-  const [jx, jy] = janela(p) as number[];
   const ref = (light as any)([], { ...p, ax: 1e6, ay: 1e6 }, p.ax, 0, L)[1];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const X = v.x + (i / N - 0.5) * v.s, Y = v.y - (j / N - 0.5) * v.s, k = (j * N + i) * 4;
-    if (p.tampa && Math.abs(X) < jx && Math.abs(Y) < jy) {
-      // vista de frente, a tampa mostra o pedaço do desenho que a caixa esconde
-      const e = Math.max(0, Math.min(1, ((sample as any)(M, p, X, Y) - 0.5) * 4 + 0.5));
-      [[238, 34], [212, 26], [152, 16]].forEach(([b, n], q) => { im.data[k + q] = b + (n - b) * e; });
-      im.data[k + 3] = 255; continue;
-    }
     const [I, I0] = (light as any)(r.walls, p, X, Y, L);
     const f = Math.min(1, Math.pow(I0 / ref, 0.3)), t = I0 ? I / I0 : 0;
     [[45, 105, 130], [34, 85, 125], [20, 40, 105]].forEach(([s, a, b], q) => { im.data[k + q] = s + (a + b * f - s) * t; });
     im.data[k + 3] = 255;
   }
   g.putImageData(im, 0, 0);
-  if (p.tampa) return;
   const k = N / v.s, x = (-p.ax - v.x) * k + N / 2, y = (v.y - p.ay) * k + N / 2;
   g.fillStyle = '#ffe9ab'; g.strokeStyle = '#1c1303'; g.lineWidth = 5;
   g.fillRect(x, y, 2 * p.ax * k, 2 * p.ay * k); g.strokeRect(x, y, 2 * p.ax * k, 2 * p.ay * k);
-  g.fillStyle = '#1d4ed8'; g.beginPath(); g.arc(N / 2 - v.x * k, N / 2 + v.y * k, 9, 0, 7); g.fill();
+  // a tampa preta que esconde o LED
+  g.fillStyle = '#14100a'; g.beginPath(); g.arc(N / 2 - v.x * k, N / 2 + v.y * k, 6.65 * k, 0, 7); g.fill();
 }
 
 export default function CaixaSombraEditor({ designId, nome, userId, canDownload, bloqueioMsg, downloadsInfo, onUpload, onDownloadSuccess }: Props) {
@@ -188,10 +181,8 @@ export default function CaixaSombraEditor({ designId, nome, userId, canDownload,
           <p style={c.titulo}>4 · Peças e luz</p>
           <Slider label="Espessura das paredes" valor={p.espessura} min={1.2} max={3} passo={0.2} onChange={v => set('espessura', v)} />
           <Slider label="Largura das pontes" valor={p.ponte} min={1} max={4} passo={0.2} onChange={v => set('ponte', v)} />
-          <button type="button" aria-pressed={!!p.tampa} style={c.seg(!!p.tampa)} onClick={() => set('tampa', p.tampa ? 0 : 1)}>Tampa frontal com o desenho</button>
-          <p style={c.ajuda}>{p.tampa ? 'Mostra à frente o pedaço do desenho que a caixa tapa. Imprime-se em branco, com o desenho a preto.' : 'Sem a tampa, vê-se a caixa aberta e a luz lá dentro.'}</p>
           <Botoes valor={p.alimentacao} onChange={v => set('alimentacao', v)} opcoes={[{ v: 'USB', t: 'USB 5 V' }, { v: 'Pilhas', t: '3 pilhas AA' }]} />
-          <p style={c.ajuda}>4 LEDs brancos 2835 de 0,2 W, cada um com uma resistência de {pilhas ? 22 : 33} Ω. {pilhas ? 'Nunca uses 4 pilhas alcalinas: queimam os LEDs.' : 'Gasta cerca de 0,25 A.'} A fita LED não serve, porque a sombra fica desfocada.</p>
+          <p style={c.ajuda}>Um só LED branco de 5 mm "chapéu de palha", de 0,5 W, com uma resistência de {pilhas ? 15 : 18} Ω. Fica no topo do tubo, tapado por cima, e a luz sai a toda a volta por um anel de acrílico transparente de 10 mm. {pilhas ? 'Nunca uses 4 pilhas alcalinas: queimam o LED.' : 'Gasta cerca de 0,1 A.'}</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
