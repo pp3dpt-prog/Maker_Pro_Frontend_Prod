@@ -8,18 +8,39 @@ import Link from 'next/link';
 import { s } from '@/app/admin/loja/_ui';
 import { confirmar, avisar } from '@/lib/admin/dialogo';
 import {
-  type Item, type Ano, type Revisao, type Seccao, type Real,
+  type Item, type Ano, type Revisao, type Seccao, type Real, type Alteracao,
   MARCAS, ESTADOS, NIVEIS, TRIMESTRES, NOME_T,
   euros, totalReceita, previstoT,
   carregarPlano, anosComPlano, guardarItem, novoItem, apagarItem, guardarAno, copiarPlano,
-  novaRevisao, apagarRevisao, carregarReal,
+  novaRevisao, apagarRevisao, carregarReal, carregarHistorico,
 } from '@/components/admin/plano/dados';
 
-type Aba = 'resumo' | 'orcamento' | 'objetivos' | 'marketing' | 'kpis' | 'riscos' | 'tarefas' | 'revisoes';
+type Aba = 'resumo' | 'orcamento' | 'objetivos' | 'marketing' | 'kpis' | 'riscos' | 'tarefas' | 'revisoes' | 'historico';
 const ABAS: [Aba, string][] = [
   ['resumo', '📊 Resumo'], ['orcamento', '💶 Orçamento'], ['objetivos', '🎯 Objetivos'], ['marketing', '📣 Marketing'],
-  ['kpis', '📈 KPIs'], ['riscos', '⚠️ Riscos'], ['tarefas', '✅ Tarefas'], ['revisoes', '📝 Revisões'],
+  ['kpis', '📈 KPIs'], ['riscos', '⚠️ Riscos'], ['tarefas', '✅ Tarefas'], ['revisoes', '📝 Revisões'], ['historico', '🕘 Histórico'],
 ];
+
+// Nomes legíveis para o histórico de alterações
+const NOME_SECCAO: Record<string, string> = {
+  receita: 'Receita', custo: 'Custo', marketing: 'Marketing', investimento: 'Investimento', objetivo: 'Objetivo',
+  kpi: 'KPI', campanha: 'Campanha', risco: 'Risco', tarefa: 'Tarefa',
+};
+const NOME_CAMPO: Record<string, string> = {
+  nome: 'Nome', detalhe: 'Detalhe', marca: 'Marca', meta: 'Meta', meta_texto: 'Meta (texto)', atual: 'Atual',
+  t1: 'T1', t2: 'T2', t3: 'T3', t4: 'T4', trimestre: 'Trimestre', nivel: 'Nível', estado: 'Estado', ordem: 'Ordem',
+  seccao: 'Secção', titulo: 'Título', resumo: 'Resumo', doc_url: 'Ligação do documento', data: 'Data', texto: 'Texto',
+};
+const valorLegivel = (campo: string | null, v: string | null) => {
+  if (v == null || v === '') return '—';
+  if (campo === 'marca') return MARCAS[v as keyof typeof MARCAS]?.[0] ?? v;
+  if (campo === 'estado') return ESTADOS[v as keyof typeof ESTADOS]?.[0] ?? v;
+  if (campo === 'nivel') return NIVEIS[v as keyof typeof NIVEIS]?.[0] ?? v;
+  if (campo === 'trimestre') return `T${v}`;
+  if (campo && ['meta', 'atual', 't1', 't2', 't3', 't4'].includes(campo) && !Number.isNaN(Number(v))) return Number(v).toLocaleString('pt-PT');
+  return v.length > 140 ? v.slice(0, 140) + '…' : v;
+};
+const fmtQuando = (iso: string) => new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 type TipoCol = 'texto' | 'longo' | 'num' | 'marca' | 'estado' | 'nivel' | 'trimestre';
 interface Col { campo: keyof Item; rotulo: string; tipo: TipoCol; largura?: number | string }
@@ -143,6 +164,18 @@ export default function AdminPlanoPage() {
   const [resumo, setResumo] = useState('');
   const [revData, setRevData] = useState(hoje());
   const [revTexto, setRevTexto] = useState('');
+  const [historico, setHistorico] = useState<Alteracao[] | null>(null);
+  const [histErro, setHistErro] = useState('');
+  const [histFiltro, setHistFiltro] = useState('');
+
+  // O histórico só é lido quando se abre o separador (e sempre que se volta a ele)
+  useEffect(() => {
+    if (aba !== 'historico') return;
+    let vivo = true;
+    setHistorico(null);
+    carregarHistorico(ano).then(r => { if (vivo) { setHistorico(r.alteracoes); setHistErro(r.erro ?? ''); } });
+    return () => { vivo = false; };
+  }, [aba, ano]);
 
   const carregar = useCallback(async (a: number) => {
     setLoading(true);
@@ -454,6 +487,58 @@ export default function AdminPlanoPage() {
                   {!revisoes.length && <p style={{ color: '#64748b', fontSize: 14 }}>Ainda sem revisões. As revisões trimestrais estão previstas para o início de abril, julho, outubro e janeiro.</p>}
                 </div>
               </>
+            )}
+
+            {aba === 'historico' && (
+              <div style={{ ...s.card, padding: 18 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+                  <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>
+                    Todas as alterações ao plano de {ano} ficam registadas automaticamente: quem, quando e o valor antes e depois. O registo não pode ser editado nem apagado.
+                  </p>
+                  <select value={histFiltro} onChange={e => setHistFiltro(e.target.value)} style={{ ...s.input, width: 'auto' }}>
+                    <option value="">Todas as secções</option>
+                    {Object.entries(NOME_SECCAO).map(([k, rot]) => <option key={k} value={k}>{rot}</option>)}
+                    <option value="_ano">Resumo do plano</option>
+                    <option value="_revisao">Revisões</option>
+                  </select>
+                </div>
+                {histErro && <p style={{ color: '#f87171', fontSize: 13 }}>Não foi possível ler o histórico: {histErro}</p>}
+                {historico === null && !histErro && <p style={{ color: '#64748b', fontSize: 14 }}>A carregar…</p>}
+                {historico && (() => {
+                  const lista = historico.filter(h => !histFiltro
+                    || (histFiltro === '_ano' ? h.tabela === 'ano' : histFiltro === '_revisao' ? h.tabela === 'revisao' : h.seccao === histFiltro));
+                  if (!lista.length) return <p style={{ color: '#64748b', fontSize: 14 }}>Ainda não há alterações registadas{histFiltro ? ' nesta secção' : ''}.</p>;
+                  return (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ ...s.table, minWidth: 760 }}>
+                        <thead><tr>
+                          <th style={thc}>Quando</th><th style={thc}>Quem</th><th style={thc}>Onde</th>
+                          <th style={thc}>Alteração</th><th style={thc}>Antes</th><th style={thc}>Depois</th>
+                        </tr></thead>
+                        <tbody>
+                          {lista.map(h => {
+                            const onde = h.tabela === 'ano' ? 'Resumo do plano' : h.tabela === 'revisao' ? 'Revisões' : NOME_SECCAO[h.seccao ?? ''] ?? h.seccao;
+                            const cor = h.acao === 'criado' ? '#4ade80' : h.acao === 'apagado' ? '#f87171' : '#60a5fa';
+                            return (
+                              <tr key={h.id}>
+                                <td style={{ ...tdc, whiteSpace: 'nowrap', color: '#94a3b8' }}>{fmtQuando(h.criado_em)}</td>
+                                <td style={{ ...tdc, color: '#94a3b8' }}>{h.user_email ?? '—'}</td>
+                                <td style={tdc}>{onde}<div style={{ color: '#cbd5e1', fontWeight: 600 }}>{h.nome || '(sem nome)'}</div></td>
+                                <td style={{ ...tdc, color: cor, fontWeight: 700 }}>
+                                  {h.acao === 'alterado' ? (NOME_CAMPO[h.campo ?? ''] ?? h.campo) : h.acao === 'criado' ? 'Linha criada' : 'Linha apagada'}
+                                </td>
+                                <td style={{ ...tdc, color: '#94a3b8' }}>{h.acao === 'criado' ? '' : valorLegivel(h.campo, h.antes)}</td>
+                                <td style={tdc}>{h.acao === 'alterado' ? valorLegivel(h.campo, h.depois) : ''}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      {historico.length >= 500 && <p style={{ color: '#64748b', fontSize: 12 }}>A mostrar as 500 alterações mais recentes.</p>}
+                    </div>
+                  );
+                })()}
+              </div>
             )}
           </>
         )}
