@@ -16,6 +16,11 @@ export interface Item {
 }
 export interface Ano { ano: number; titulo: string; resumo: string | null; doc_url: string | null; atualizado_em: string }
 export interface Revisao { id: string; ano: number; data: string; texto: string; criado_em: string }
+export interface Alteracao {
+  id: number; ano: number; tabela: 'item' | 'ano' | 'revisao'; registo_id: string | null; seccao: Seccao | null;
+  nome: string | null; acao: 'criado' | 'alterado' | 'apagado'; campo: string | null;
+  antes: string | null; depois: string | null; user_email: string | null; criado_em: string;
+}
 
 export const MARCAS: Record<Marca, [string, string]> = {
   pp3d: ['PP3D', '#60a5fa'],
@@ -101,6 +106,13 @@ export async function copiarPlano(de: number, para: number) {
 export async function novaRevisao(ano: number, data: string, texto: string) {
   return supabase.from('prod_plano_revisoes').insert({ ano, data, texto });
 }
+// Registo de alterações (escrito por trigger na base de dados; ver scripts/sql/plano_historico.sql).
+export async function carregarHistorico(ano: number, limite = 500) {
+  const { data, error } = await supabase.from('prod_plano_historico').select('*')
+    .eq('ano', ano).order('criado_em', { ascending: false }).order('id', { ascending: false }).limit(limite);
+  return { alteracoes: (data ?? []) as Alteracao[], erro: error?.message ?? null };
+}
+
 export async function apagarRevisao(id: string) {
   return supabase.from('prod_plano_revisoes').delete().eq('id', id);
 }
